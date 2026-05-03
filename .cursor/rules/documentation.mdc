@@ -1,0 +1,31 @@
+---
+description: Authoritative docs for NSSCATMods setup, architecture, and CAT behavior
+alwaysApply: true
+---
+
+# Project documentation
+
+**Running Python or pip in the Cursor terminal:** use Miniforge and the **`nsscatmods`** env — see `.cursor/rules/miniforge-python.mdc` (full path to `python.exe`; do not rely on bare `python` on PATH).
+
+Before changing bridge behavior, fiction, drop lists, or serial handling, read:
+
+| Topic | Path |
+| :--- | :--- |
+| Full product spec, phases, band logic, logging, reconnect | `Docs/IMPLEMENTATION_PLAN.md` |
+| Python install, COM0COM refs, Device Manager, N1MM + K3 serial | `Docs/Installation_Guide.md` |
+| JSON, GUI/CLI, capture formats, day-to-day operation | `Docs/USERS_GUIDE.md` |
+| Repo overview | `README.md` |
+| Install and env (when present) | `Docs/Installation_Guide.md` |
+
+**Elecraft K3 CAT** command and response formats (including `IF`, `FA`, `FB`, `MD`, `SP`, `FR`, `FT`) are defined in the **Programmer’s Reference** PDF linked from `Docs/IMPLEMENTATION_PLAN.md` §3.3. Prefer the PDF over guessing field positions or message terminators.
+
+**Repo root:** see **`AGENTS.md`** for compact orientation.
+
+## For AI agents
+
+- **Python:** Use the Miniforge env interpreter by full path (see `miniforge-python.mdc`).
+- **Architecture:** Read `nsscatmods-core.mdc` and `Docs/IMPLEMENTATION_PLAN.md` §3–§8 before refactoring pipelines, parsers, or writers. Two pipelines must not share parse buffers or framing state.
+- **Config:** JSON beside the executable is **strict** (no silent defaults for required keys). Failing load → error and exit.
+- **Fiction / drops:** Apply only **after Phase 1** (`IMPLEMENTATION_PLAN.md` §6). Do not invent synthetic replies. Phase 1 is **pass-through** plus **message capture** — do not add drop/fiction there unless the plan changes.
+- **GUI:** Tkinter for **COM ports and baud rates** (COM0COM leg + physical K3 leg); CLI must support running without GUI per the plan.
+- **WRTC-Propagation:** This repo is separate; do not copy IV&V adversary package workflow unless explicitly asked to add similar verification docs here.

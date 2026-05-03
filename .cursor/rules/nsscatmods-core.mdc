@@ -1,0 +1,35 @@
+---
+description: NSSCATMods architecture invariants — dual pipelines, CAT handling, config
+alwaysApply: true
+---
+
+# NSSCATMods core invariants
+
+Do not contradict **`Docs/IMPLEMENTATION_PLAN.md`** without an explicit project decision.
+
+## Serial bridge
+
+- **One process**, **two independent asyncio pipelines** (N1MM→radio and radio→N1MM).
+- **No shared** parse buffers, framing state machines, or per-direction mutable parser state between pipelines. Shared **code** (pure functions, types) is fine.
+- **Reads:** asyncio / non-blocking; buffer until a **complete** message or **drop and resync** per K3 rules. **Swallow** wire bytes outside Elecraft message grammar (see `IMPLEMENTATION_PLAN.md` §3.3); they appear **only** in **`od`-style** raw capture, not in message-oriented logs. **Count** swallowed bytes per leg; on **normal exit** (Ctrl+C, GUI Stop, orderly shutdown), emit counts to CLI per `IMPLEMENTATION_PLAN.md` §8.1 — not required on every error path.
+- **Writes:** one **complete** message at a time per serial TX stream; finish the full message before starting the next on that stream.
+- **No synthetic ACKs** or emulated radio replies.
+
+## Configuration
+
+- **Strict JSON** in a **fixed filename** in the **executable directory**; incompatible `version`, missing required keys, wrong types → **error and exit** (no silent defaults).
+- **Exclusive** COM access; busy port at startup → **error and exit**.
+- **Reconnect:** physical port drop → close N1MM side, keep process running, retry physical when N1MM reconnects. N1MM closes virtual → log and **exit**.
+
+## CAT behavior (K3)
+
+- **Phase 1:** **Transparent pass-through** of framed messages only; **capture** complete commands and status for analysis (`IMPLEMENTATION_PLAN.md` §10 Phase 1, §8.2).
+- **Phase 2 onward (`IMPLEMENTATION_PLAN.md` §6):** **N1MM→radio:** drop or modify only per **stable identifier lists** in config + code validation. **Radio→N1MM:** **fiction** and **targeted drops** per plan (non-split, VFO-A-centric display, ham-band frequency, TX mode derivation §6.4; drop only fiction-frequency-bearing types when no in-band VFO §6.3).
+
+## Reference
+
+- **Elecraft Programmer’s Reference** (PDF URL in `IMPLEMENTATION_PLAN.md`) is the **oracle** for K3 message syntax and `IF` field layout.
+
+## UI
+
+- **Tkinter** for COM mapping **and baud rates** for both serial legs; **CLI** must allow running **without** the GUI using the same JSON (`IMPLEMENTATION_PLAN.md` §10).

@@ -1,0 +1,84 @@
+---
+description: Run Python and pip via Miniforge / nsscatmods conda env — not Windows Store python
+alwaysApply: true
+---
+
+# Python environment (Miniforge)
+
+This project uses **Miniforge** on Windows. Do not rely on `python` / `pip` from PATH if they resolve to the Microsoft Store stub or an unrelated install.
+
+Paths below use **`%USERPROFILE%\miniforge3`** — replace with your Miniforge install directory if different (for example `C:\Miniforge3`).
+
+## When the agent runs commands
+
+Whenever you **execute** anything in the terminal that uses Python or project packages — for example `python …`, `pip …`, `python -m pytest`, `python -m py_compile`, `python -m pip install -r requirements.txt` — use the **project conda env** interpreter as in **Agent workflow** below. Once `Docs/Installation_Guide.md` exists, follow it for full setup.
+
+## Agent workflow (Cursor integrated terminal)
+
+Cursor’s default **PowerShell** session usually has **no** `conda activate` and may expose a useless **`python`** (Store stub or missing). **Do not assume** `python` / `pip` on PATH are correct.
+
+**Use the env `python.exe` by full path.** Run these from the **repository root** (the folder that contains `Docs/`, `requirements.txt`, and application entrypoints as they are added), or pass absolute paths to scripts.
+
+```powershell
+$PY = "$env:USERPROFILE\miniforge3\envs\nsscatmods\python.exe"
+& $PY -m pip install -r requirements.txt
+& $PY -m pytest
+```
+
+One-liner (no variable) for a quick syntax check after entry modules exist (adjust paths):
+
+```powershell
+& "$env:USERPROFILE\miniforge3\envs\nsscatmods\python.exe" -m py_compile path\to\module.py
+```
+
+**Optional — `conda run`** without activating the shell (adjust if `conda.exe` lives elsewhere):
+
+```powershell
+& "$env:USERPROFILE\miniforge3\Scripts\conda.exe" run -n nsscatmods python -m pytest
+```
+
+If `nsscatmods` does not exist yet, create it from the repo’s `environment.yml` once that file exists, or use **`%USERPROFILE%\miniforge3\python.exe`** only long enough to run a future `scripts\setup_conda_env.ps1`, then use the env paths above.
+
+## Prefix (prefer project env)
+
+After **`environment.yml`** and setup scripts are added from the repo root:
+
+- `scripts\setup_conda_env.bat` **or** `powershell -ExecutionPolicy Bypass -File scripts\setup_conda_env.ps1`
+
+Then for **running this repo’s code**:
+
+- **Python (preferred):** `%USERPROFILE%\miniforge3\envs\nsscatmods\python.exe`
+- **Pip:** `%USERPROFILE%\miniforge3\envs\nsscatmods\python.exe -m pip`
+
+If the project env does not exist yet, use **`%USERPROFILE%\miniforge3\python.exe`** only long enough to run the setup script, then switch to the env above.
+
+For shell commands, **invoke these full paths** (or `conda.exe run -n nsscatmods …` as above) so the correct interpreter runs without depending on global PATH.
+
+## Interactive CMD
+
+To open **cmd** with Miniforge **base** activated (adjust prefix if your install path differs):
+
+```bat
+C:\WINDOWS\system32\cmd.exe "/K" %USERPROFILE%\miniforge3\Scripts\activate.bat %USERPROFILE%\miniforge3
+```
+
+Then `conda activate nsscatmods` before running project code.
+
+## PowerShell (Cursor default)
+
+Either call the interpreter by full path (**Agent workflow**), or activate conda in that session:
+
+```powershell
+& "$env:USERPROFILE\miniforge3\shell\condabin\conda-hook.ps1"
+conda activate nsscatmods
+```
+
+## Dependencies
+
+When **`environment.yml`** exists, it defines **Python + pip** from conda-forge; setup scripts should run **`pip install -r requirements.txt`**. To refresh after editing `requirements.txt`:
+
+```text
+%USERPROFILE%\miniforge3\envs\nsscatmods\python.exe -m pip install -r requirements.txt
+```
+
+Run tests and the application entrypoint with the **project env** `python.exe` on the command line.
