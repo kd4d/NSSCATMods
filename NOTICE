@@ -1,0 +1,8 @@
+Development and provenance
+============================
+
+X-Project-AI-Assistance: substantial; human-review=validated
+
+This project was developed with substantial assistance from AI coding tools, with human review, integration, and testing.
+
+Verification of AI-generated logic was performed by the maintainer through manual code review and through functional testing, to the extent the maintainer performed them, toward alignment with project goals and applicable technical standards.

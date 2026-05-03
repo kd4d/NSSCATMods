@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "virtual_com": "COM5",
+  "physical_com": "COM3",
+  "baud_virtual": 38400,
+  "baud_physical": 38400,
+  "capture_messages": true,
+  "message_log_n1mm_to_k3": "messages_n1mm_to_k3.log",
+  "message_log_k3_to_n1mm": "messages_k3_to_n1mm.log",
+  "capture_raw_od": false,
+  "raw_log_n1mm_to_k3": "raw_n1mm_to_k3.od",
+  "raw_log_k3_to_n1mm": "raw_k3_to_n1mm.od"
+}
