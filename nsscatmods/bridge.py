@@ -18,6 +18,7 @@ import sys
 from pathlib import Path
 from typing import Optional
 
+import serial
 import serial_asyncio
 from serial.serialutil import SerialException
 
@@ -73,7 +74,18 @@ async def _open_serial_exclusive(raw_port: str, baudrate: int) -> tuple[asyncio.
                 file=sys.stderr,
             )
         for use_exclusive in exclusive_modes:
-            kwargs: dict[str, object] = {"url": url, "baudrate": baudrate}
+            # Explicit 8N1 + no HW flow control — matches K3 CAT / N1MM and avoids USB–RS-232
+            # adapters that mis-handle default DTR/RTS (common “no response” symptom).
+            kwargs: dict[str, object] = {
+                "url": url,
+                "baudrate": baudrate,
+                "bytesize": serial.EIGHTBITS,
+                "parity": serial.PARITY_NONE,
+                "stopbits": serial.STOPBITS_ONE,
+                "rtscts": False,
+                "dsrdtr": False,
+                "xonxoff": False,
+            }
             if sys.platform == "win32" and use_exclusive:
                 kwargs["exclusive"] = True
             try:

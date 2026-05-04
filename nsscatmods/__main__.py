@@ -37,7 +37,17 @@ def probe_serial_port(port_arg: str, baud: int = 38400) -> int:
     print(f"[NSSCATMods] --probe-port {port_arg!r} — paths {paths}", file=sys.stderr)
     for p in paths:
         for use_exclusive in ([True, False] if sys.platform == "win32" else [False]):
-            kw: dict = {"port": p, "baudrate": baud, "timeout": 1.0}
+            kw: dict = {
+                "port": p,
+                "baudrate": baud,
+                "timeout": 1.0,
+                "bytesize": serial.EIGHTBITS,
+                "parity": serial.PARITY_NONE,
+                "stopbits": serial.STOPBITS_ONE,
+                "rtscts": False,
+                "dsrdtr": False,
+                "xonxoff": False,
+            }
             if sys.platform == "win32" and use_exclusive:
                 kw["exclusive"] = True
             label = f"port={p!r} exclusive={use_exclusive}"

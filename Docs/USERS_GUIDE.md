@@ -93,6 +93,8 @@ Example direction labels: `N1MM>K3`, `K3>N1MM`.
 
 Bytes the parser **swallows** as extraneous (not part of a valid message, e.g. stray `CR`/`LF` between messages) **do not** appear in these logs; they appear only in **raw** dumps (§7).
 
+**N1MM shows “radio not connected” but `messages_n1mm_to_k3.log` is busy:** N1MM is sending CAT, but it needs **replies** on the **K3 → N1MM** leg. Open **`messages_k3_to_n1mm.log`**. If it stays **empty** while the N1MM→K3 log fills, the PC is not receiving bytes from **`physical_com`** (wrong COM, cable, K3 CONFIG:RS232 baud ≠ `baud_physical`, or K3 CAT path disabled). Turn on **`capture_raw_od`** to confirm whether **any** octets arrive from the K3 leg.
+
 ---
 
 ## 7. Raw `od`-style capture
