@@ -135,6 +135,16 @@ python -m nsscatmods --no-gui
 
 Loads **`nsscatmods.json` from the current working directory** unless you add **`--config`** `path\to\nsscatmods.json`. Runs until **Ctrl+C** or an error. The swallowed-byte summary is printed on **stderr** when the session ends in an orderly way **after both COM ports opened successfully**.
 
+### 10.1 COM port diagnostic (`--probe-port`)
+
+Does **not** read `nsscatmods.json`. Tries several Windows open styles on the name you pass (e.g. `COM9`, or `CNCB2` from `setupc list`):
+
+```powershell
+python -m nsscatmods --probe-port COM9
+```
+
+Use this when the bridge reports **Access denied** to see whether **any** open succeeds (try with N1MM **closed**, then with N1MM **running**).
+
 ---
 
 ## 11. Framing limitations (Phase 1)

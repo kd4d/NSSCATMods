@@ -30,21 +30,26 @@ DIR_N1MM_TO_K3 = "N1MM>K3"
 DIR_K3_TO_N1MM = "K3>N1MM"
 
 
-def _serial_open_kwargs(url: str, baudrate: int) -> dict[str, object]:
-    """Kwargs for serial_asyncio.open_serial_connection (§4.2 exclusive access on Windows)."""
-    kw: dict[str, object] = {"url": url, "baudrate": baudrate}
-    if sys.platform == "win32":
-        kw["exclusive"] = True
-    return kw
+def _serial_urls_for_open(raw: str) -> list[str]:
+    """Windows: try ``\\\\.\\COMn`` then plain ``COMn`` (pyserial/driver differences). Else: raw name."""
+    n = raw.strip()
+    if not n:
+        return []
+    if sys.platform != "win32":
+        return [n]
+    nu = normalize_com_url(n)
+    if nu == n:
+        return [n]
+    return [nu, n]
 
 
 def _access_denied_hint(port_label: str, raw_name: str) -> str:
     return (
-        f"Failed to open {port_label} {raw_name!r}: access denied after retry. "
-        "Exit N1MM completely and run NSSCATMods alone: if the port still fails, another process holds it "
-        "(Resource Monitor → search the COM name). If it succeeds only with N1MM closed, N1MM or a second "
-        "radio row may be opening the mate port (`virtual_com` must be the CNCA/CNCB **opposite** N1MM’s COM). "
-        "Confirm `setupc list` pairings. See Docs/Installation_Guide.md §3.3 / §7."
+        f"Failed to open {port_label} {raw_name!r}: access denied after all retries. "
+        "Run `python -m nsscatmods --probe-port COM9` (with N1MM on/off) to see which process wins. "
+        "Exit N1MM fully; Resource Monitor → search COM9. In N1MM Configurer check for a **second** radio row "
+        "on the mate port. Try `virtual_com` as the com0com name from `setupc list` (e.g. `CNCB2`) instead of "
+        "`COM9`, or swap ends (N1MM on COM9, `virtual_com` COM8). See Docs/Installation_Guide.md §3.3 / §7."
     )
 
 
@@ -53,32 +58,54 @@ def _is_access_denied(exc: BaseException) -> bool:
     return "Access is denied" in s or "PermissionError" in s
 
 
-async def _open_serial_exclusive(url: str, baudrate: int) -> tuple[asyncio.StreamReader, asyncio.StreamWriter]:
-    """Open COM with exclusive=True on Windows per IMPLEMENTATION_PLAN §4.2; fall back if unsupported or denied."""
-    kwargs = _serial_open_kwargs(url, baudrate)
-    try:
-        return await serial_asyncio.open_serial_connection(**kwargs)
-    except TypeError:
-        if "exclusive" in kwargs:
-            kwargs.pop("exclusive")
+async def _open_serial_exclusive(raw_port: str, baudrate: int) -> tuple[asyncio.StreamReader, asyncio.StreamWriter]:
+    """Open serial: Windows tries ``\\\\.\\COMn`` then plain ``COMn``, each exclusive then non-exclusive."""
+    urls = _serial_urls_for_open(raw_port)
+    if not urls:
+        raise ValueError("empty serial port name")
+    last_exc: BaseException | None = None
+    exclusive_modes = [True, False] if sys.platform == "win32" else [False]
+
+    for idx, url in enumerate(urls):
+        if idx:
             print(
-                "[NSSCATMods] serial open: exclusive=True not supported by this pyserial build; "
-                "continuing without exclusive lock.",
+                f"[NSSCATMods] serial open: trying alternate device path {url!r} (prior path denied) …",
                 file=sys.stderr,
             )
-            return await serial_asyncio.open_serial_connection(**kwargs)
-        raise
-    except SerialException as e:
-        # COM0COM: opening CNCB with exclusive=True can return Access denied while the mate (CNCA) is open.
-        if sys.platform == "win32" and "exclusive" in kwargs and _is_access_denied(e):
-            kwargs.pop("exclusive")
-            print(
-                "[NSSCATMods] serial open: Access denied with exclusive=True — retrying without exclusive lock "
-                "(common with COM0COM when N1MM already has the paired port open).",
-                file=sys.stderr,
-            )
-            return await serial_asyncio.open_serial_connection(**kwargs)
-        raise
+        for use_exclusive in exclusive_modes:
+            kwargs: dict[str, object] = {"url": url, "baudrate": baudrate}
+            if sys.platform == "win32" and use_exclusive:
+                kwargs["exclusive"] = True
+            try:
+                return await serial_asyncio.open_serial_connection(**kwargs)
+            except TypeError:
+                if kwargs.pop("exclusive", None) is not None:
+                    print(
+                        "[NSSCATMods] serial open: exclusive= not supported by this pyserial build; retrying.",
+                        file=sys.stderr,
+                    )
+                    try:
+                        return await serial_asyncio.open_serial_connection(**kwargs)
+                    except SerialException as e2:
+                        last_exc = e2
+                        continue
+                raise
+            except SerialException as e:
+                last_exc = e
+                if sys.platform == "win32" and use_exclusive and _is_access_denied(e):
+                    print(
+                        "[NSSCATMods] serial open: Access denied with exclusive=True — retrying without "
+                        "exclusive lock (common with COM0COM when N1MM holds the paired port).",
+                        file=sys.stderr,
+                    )
+                    continue
+                if sys.platform == "win32" and not use_exclusive and _is_access_denied(e):
+                    break
+                raise
+
+    if last_exc is not None:
+        raise last_exc
+    raise SerialException(f"could not open port {raw_port!r}")
 
 
 _PHASE1_NO_RECONNECT_MSG = (
@@ -156,12 +183,9 @@ async def run_bridge(cfg: AppConfig, log_base: Path, stop: asyncio.Event) -> Non
     w_phys: Optional[asyncio.StreamWriter] = None
     both_ports_open = False
 
-    url_v = normalize_com_url(cfg.virtual_com)
-    url_p = normalize_com_url(cfg.physical_com)
-
     try:
         try:
-            r_virt, w_virt = await _open_serial_exclusive(url_v, cfg.baud_virtual)
+            r_virt, w_virt = await _open_serial_exclusive(cfg.virtual_com, cfg.baud_virtual)
         except SerialException as e:
             if "Access is denied" in str(e) or "PermissionError" in str(e):
                 raise RuntimeError(_access_denied_hint("virtual (N1MM / COM0COM) port", cfg.virtual_com)) from e
@@ -169,7 +193,7 @@ async def run_bridge(cfg: AppConfig, log_base: Path, stop: asyncio.Event) -> Non
         except Exception as e:
             raise RuntimeError(f"Failed to open virtual (N1MM / COM0COM) port {cfg.virtual_com!r}: {e}") from e
         try:
-            r_phys, w_phys = await _open_serial_exclusive(url_p, cfg.baud_physical)
+            r_phys, w_phys = await _open_serial_exclusive(cfg.physical_com, cfg.baud_physical)
         except SerialException as e:
             w_virt.close()
             try:

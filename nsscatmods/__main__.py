@@ -19,6 +19,47 @@ from nsscatmods.config import default_config_path, load_config
 from nsscatmods.gui import run_gui
 
 
+def probe_serial_port(port_arg: str, baud: int = 38400) -> int:
+    """Try to open a COM port several ways; print results to stderr. Returns 0 if any attempt succeeds."""
+    import serial
+
+    from nsscatmods.serial_util import normalize_com_url
+
+    n = port_arg.strip()
+    paths: list[str] = []
+    if sys.platform == "win32":
+        nu = normalize_com_url(n)
+        paths.append(nu)
+        if nu != n:
+            paths.append(n)
+    else:
+        paths.append(n)
+    print(f"[NSSCATMods] --probe-port {port_arg!r} — paths {paths}", file=sys.stderr)
+    for p in paths:
+        for use_exclusive in ([True, False] if sys.platform == "win32" else [False]):
+            kw: dict = {"port": p, "baudrate": baud, "timeout": 1.0}
+            if sys.platform == "win32" and use_exclusive:
+                kw["exclusive"] = True
+            label = f"port={p!r} exclusive={use_exclusive}"
+            try:
+                ser = serial.Serial(**kw)
+            except TypeError:
+                kw.pop("exclusive", None)
+                try:
+                    ser = serial.Serial(**kw)
+                except Exception as e:
+                    print(f"  FAIL  {label} (after TypeError): {e}", file=sys.stderr)
+                    continue
+            except Exception as e:
+                print(f"  FAIL  {label}: {e}", file=sys.stderr)
+                continue
+            else:
+                ser.close()
+                print(f"  OK    {label}", file=sys.stderr)
+                return 0
+    return 1
+
+
 def exe_dir() -> Path:
     if getattr(sys, "frozen", False):
         return Path(sys.executable).parent
@@ -49,7 +90,16 @@ def main(argv: list[str] | None = None) -> int:
         help="Path to nsscatmods.json (default: nsscatmods.json in cwd / executable directory)",
     )
     parser.add_argument("--no-gui", action="store_true", help="Run bridge from JSON only (no Tkinter)")
+    parser.add_argument(
+        "--probe-port",
+        metavar="PORT",
+        default=None,
+        help="Diagnostic: try to open PORT (e.g. COM9 or CNCB2); does not load nsscatmods.json",
+    )
     args = parser.parse_args(argv)
+
+    if args.probe_port:
+        return probe_serial_port(args.probe_port)
 
     base = exe_dir()
     cfg_path = args.config if args.config is not None else default_config_path(base)

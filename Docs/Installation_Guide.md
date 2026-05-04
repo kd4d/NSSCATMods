@@ -168,7 +168,7 @@ NSSCATMods `physical_com` is always whatever **COM port Windows assigns** to the
 1. Complete **§3–§6** so you know **virtual** COM (N1MM side) and **physical** COM (K3 side) and a single **baud** plan.
 2. Enter those values in **`nsscatmods.json`** or the **Tkinter GUI** (**virtual_com**, **physical_com**, **baud_virtual**, **baud_physical**).
 3. Start **NSSCATMods** first, then **N1MM**, so COM numbers are free during bridge startup; if N1MM is already on **COM8**, NSSCATMods can still open **COM9** once the virtual leg retry succeeds (§3.3). If you see **Access denied**, confirm no other program holds **`virtual_com`** or **`physical_com`** (Resource Monitor → handles).
-4. If **Start bridge** fails, read the error dialog and **stderr**; confirm in **Device Manager** that COM numbers did not change after a reboot or driver update.
+4. If **Start bridge** fails, read the error dialog and **stderr**; confirm in **Device Manager** that COM numbers did not change after a reboot or driver update. For **Access denied**, run **`python -m nsscatmods --probe-port COM9`** (see **`Docs/USERS_GUIDE.md`** §10.1) with N1MM off and on.
 
 ---
 
