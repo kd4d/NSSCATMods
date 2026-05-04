@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Optional
 
 import serial_asyncio
+from serial.serialutil import SerialException
 
 from nsscatmods.capture import MessageLogWriter, OdWriter, open_optional_message_log, open_optional_od
 from nsscatmods.config import AppConfig
@@ -35,6 +36,16 @@ def _serial_open_kwargs(url: str, baudrate: int) -> dict[str, object]:
     if sys.platform == "win32":
         kw["exclusive"] = True
     return kw
+
+
+def _access_denied_hint(port_label: str, raw_name: str) -> str:
+    return (
+        f"Failed to open {port_label} {raw_name!r}: access denied. "
+        "Another program may already have that COM open, or `virtual_com` may be the same port N1MM uses "
+        "(they must be opposite ends of one COM0COM pair). Close serial terminals / other loggers, exit N1MM "
+        "to test, confirm the mate port in Device Manager or com0com setupc, then start NSSCATMods before N1MM "
+        "per Docs/Installation_Guide.md §7."
+    )
 
 
 async def _open_serial_exclusive(url: str, baudrate: int) -> tuple[asyncio.StreamReader, asyncio.StreamWriter]:
@@ -135,10 +146,23 @@ async def run_bridge(cfg: AppConfig, log_base: Path, stop: asyncio.Event) -> Non
     try:
         try:
             r_virt, w_virt = await _open_serial_exclusive(url_v, cfg.baud_virtual)
+        except SerialException as e:
+            if "Access is denied" in str(e) or "PermissionError" in str(e):
+                raise RuntimeError(_access_denied_hint("virtual (N1MM / COM0COM) port", cfg.virtual_com)) from e
+            raise RuntimeError(f"Failed to open virtual (N1MM / COM0COM) port {cfg.virtual_com!r}: {e}") from e
         except Exception as e:
             raise RuntimeError(f"Failed to open virtual (N1MM / COM0COM) port {cfg.virtual_com!r}: {e}") from e
         try:
             r_phys, w_phys = await _open_serial_exclusive(url_p, cfg.baud_physical)
+        except SerialException as e:
+            w_virt.close()
+            try:
+                await w_virt.wait_closed()
+            except Exception:
+                pass
+            if "Access is denied" in str(e) or "PermissionError" in str(e):
+                raise RuntimeError(_access_denied_hint("physical (K3) port", cfg.physical_com)) from e
+            raise RuntimeError(f"Failed to open physical (K3) port {cfg.physical_com!r}: {e}") from e
         except Exception as e:
             w_virt.close()
             try:
