@@ -4,11 +4,11 @@
 
 # Copyright (c) 2026 Mark Bailey
 
-"""Asyncio dual-leg relay: N1MM virtual COM ↔ K3 physical COM (Phase 1 pass-through).
+"""Asyncio dual-leg relay: N1MM virtual COM (COM0COM) ↔ K3 physical COM (Phase 1).
 
-Phase 1 does not implement IMPLEMENTATION_PLAN §7 reconnect (physical drop / N1MM
-reconnect); on EOF from either leg the bridge stops and the operator must restart
-the application.
+Phase 1: transparent pass-through, K3 framing, optional message and raw capture
+(IMPLEMENTATION_PLAN.md §10 Phase 1, §8.2). Does not implement §7 automatic reconnect;
+on EOF from either leg the bridge stops — restart the application.
 """
 
 from __future__ import annotations
@@ -27,6 +27,32 @@ from nsscatmods.serial_util import normalize_com_url
 
 DIR_N1MM_TO_K3 = "N1MM>K3"
 DIR_K3_TO_N1MM = "K3>N1MM"
+
+
+def _serial_open_kwargs(url: str, baudrate: int) -> dict[str, object]:
+    """Kwargs for serial_asyncio.open_serial_connection (§4.2 exclusive access on Windows)."""
+    kw: dict[str, object] = {"url": url, "baudrate": baudrate}
+    if sys.platform == "win32":
+        kw["exclusive"] = True
+    return kw
+
+
+async def _open_serial_exclusive(url: str, baudrate: int) -> tuple[asyncio.StreamReader, asyncio.StreamWriter]:
+    """Open COM with exclusive=True on Windows per IMPLEMENTATION_PLAN §4.2; fallback if unsupported."""
+    kwargs = _serial_open_kwargs(url, baudrate)
+    try:
+        return await serial_asyncio.open_serial_connection(**kwargs)
+    except TypeError:
+        if "exclusive" in kwargs:
+            kwargs.pop("exclusive")
+            print(
+                "[NSSCATMods] serial open: exclusive=True not supported by this pyserial build; "
+                "continuing without exclusive lock.",
+                file=sys.stderr,
+            )
+            return await serial_asyncio.open_serial_connection(**kwargs)
+        raise
+
 
 _PHASE1_NO_RECONNECT_MSG = (
     "[NSSCATMods] Serial read returned 0 bytes (EOF) on this leg. "
@@ -78,36 +104,41 @@ async def _relay(
         stop.set()
 
 
-async def run_bridge(cfg: AppConfig, base_dir: Path, stop: asyncio.Event) -> None:
+def _resolve_log_path(log_base: Path, name: str) -> Path:
+    p = Path(name)
+    return p if p.is_absolute() else (log_base / p)
+
+
+async def run_bridge(cfg: AppConfig, log_base: Path, stop: asyncio.Event) -> None:
+    """Run the dual-leg bridge. *log_base* is the directory for relative capture paths (IMPLEMENTATION_PLAN §4 / USERS_GUIDE)."""
     fr_n1mm = K3StreamFramer("n1mm_to_k3")
     fr_k3 = K3StreamFramer("k3_to_n1mm")
 
-    msg_n = open_optional_message_log(base_dir / cfg.message_log_n1mm_to_k3, cfg.capture_messages)
-    msg_k = open_optional_message_log(base_dir / cfg.message_log_k3_to_n1mm, cfg.capture_messages)
-    raw_n = open_optional_od(base_dir / cfg.raw_log_n1mm_to_k3, cfg.capture_raw_od)
-    raw_k = open_optional_od(base_dir / cfg.raw_log_k3_to_n1mm, cfg.capture_raw_od)
+    msg_n = open_optional_message_log(
+        _resolve_log_path(log_base, cfg.message_log_n1mm_to_k3), cfg.capture_messages
+    )
+    msg_k = open_optional_message_log(
+        _resolve_log_path(log_base, cfg.message_log_k3_to_n1mm), cfg.capture_messages
+    )
+    raw_n = open_optional_od(_resolve_log_path(log_base, cfg.raw_log_n1mm_to_k3), cfg.capture_raw_od)
+    raw_k = open_optional_od(_resolve_log_path(log_base, cfg.raw_log_k3_to_n1mm), cfg.capture_raw_od)
 
     r_virt: Optional[asyncio.StreamReader] = None
     w_virt: Optional[asyncio.StreamWriter] = None
     r_phys: Optional[asyncio.StreamReader] = None
     w_phys: Optional[asyncio.StreamWriter] = None
+    both_ports_open = False
 
     url_v = normalize_com_url(cfg.virtual_com)
     url_p = normalize_com_url(cfg.physical_com)
 
     try:
         try:
-            r_virt, w_virt = await serial_asyncio.open_serial_connection(
-                url=url_v,
-                baudrate=cfg.baud_virtual,
-            )
+            r_virt, w_virt = await _open_serial_exclusive(url_v, cfg.baud_virtual)
         except Exception as e:
-            raise RuntimeError(f"Failed to open virtual (N1MM) port {cfg.virtual_com!r}: {e}") from e
+            raise RuntimeError(f"Failed to open virtual (N1MM / COM0COM) port {cfg.virtual_com!r}: {e}") from e
         try:
-            r_phys, w_phys = await serial_asyncio.open_serial_connection(
-                url=url_p,
-                baudrate=cfg.baud_physical,
-            )
+            r_phys, w_phys = await _open_serial_exclusive(url_p, cfg.baud_physical)
         except Exception as e:
             w_virt.close()
             try:
@@ -116,6 +147,7 @@ async def run_bridge(cfg: AppConfig, base_dir: Path, stop: asyncio.Event) -> Non
                 pass
             raise RuntimeError(f"Failed to open physical (K3) port {cfg.physical_com!r}: {e}") from e
 
+        both_ports_open = True
         t_n = asyncio.create_task(
             _relay(r_virt, w_phys, fr_n1mm, msg_n, raw_n, DIR_N1MM_TO_K3, stop),
             name="n1mm_to_k3",
@@ -144,4 +176,5 @@ async def run_bridge(cfg: AppConfig, base_dir: Path, stop: asyncio.Event) -> Non
                     fh.close()
                 except Exception:
                     pass
-        print_swallowed_summary(fr_n1mm, fr_k3)
+        if both_ports_open:
+            print_swallowed_summary(fr_n1mm, fr_k3)

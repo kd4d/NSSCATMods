@@ -268,7 +268,7 @@ class MainWindow:
                 loop = asyncio.get_running_loop()
                 stop = asyncio.Event()
                 self._bridge_queue.put_nowait((loop, stop))
-                await run_bridge(cfg, self._base_dir, stop)
+                await run_bridge(cfg, self._cfg_path.resolve().parent, stop)
 
             try:
                 asyncio.run(entry())

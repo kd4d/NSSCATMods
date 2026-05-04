@@ -25,7 +25,7 @@ def exe_dir() -> Path:
     return Path.cwd()
 
 
-async def _run_bridge_with_sigint(cfg, base_dir: Path) -> None:
+async def _run_bridge_with_sigint(cfg, log_base: Path) -> None:
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
 
@@ -37,7 +37,7 @@ async def _run_bridge_with_sigint(cfg, base_dir: Path) -> None:
     except ValueError:
         # e.g. not main thread
         pass
-    await run_bridge(cfg, base_dir, stop)
+    await run_bridge(cfg, log_base, stop)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -59,9 +59,11 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Config error: {e}", file=sys.stderr)
         return 2
 
+    log_base = cfg_path.resolve().parent
+
     if args.no_gui:
         try:
-            asyncio.run(_run_bridge_with_sigint(cfg, base))
+            asyncio.run(_run_bridge_with_sigint(cfg, log_base))
         except KeyboardInterrupt:
             pass
         return 0

@@ -45,7 +45,9 @@ You may pass an explicit path:
 python -m nsscatmods --config D:\configs\nsscatmods.json --no-gui
 ```
 
-The Tkinter GUI **Save** button writes to `nsscatmods.json` in that same default directory unless you used **Load JSON…** to pick another file (the GUI then saves back to the loaded path).
+**Capture paths:** `message_log_*` and `raw_log_*` strings that are **relative** are resolved against the **directory containing the active config file** (the parent of the path you passed to `--config`, or the cwd for the default `nsscatmods.json`). Use an **absolute** path if you want logs elsewhere.
+
+The Tkinter GUI **Save** button writes to the currently loaded JSON path; **Start bridge** uses that file’s directory for relative log names.
 
 ---
 
@@ -61,11 +63,11 @@ The file must be **valid JSON** with **exactly** these keys (no extras, no omiss
 | `baud_virtual` | integer | Baud for the virtual leg (e.g. `38400`) |
 | `baud_physical` | integer | Baud for the K3 leg (often the same as virtual) |
 | `capture_messages` | boolean | If `true`, write **message-oriented** logs (see §6) |
-| `message_log_n1mm_to_k3` | string | Filename for **N1MM → K3** messages (relative to cwd unless you use a full path) |
-| `message_log_k3_to_n1mm` | string | Filename for **K3 → N1MM** messages |
+| `message_log_n1mm_to_k3` | string | Filename for **N1MM → K3** messages (relative to **config file directory**, or absolute) |
+| `message_log_k3_to_n1mm` | string | Filename for **K3 → N1MM** messages (same rule) |
 | `capture_raw_od` | boolean | If `true`, write **`od`-style raw** dumps (see §7) |
-| `raw_log_n1mm_to_k3` | string | Raw dump file for bytes **from N1MM toward the K3** |
-| `raw_log_k3_to_n1mm` | string | Raw dump file for bytes **from the K3 toward N1MM** |
+| `raw_log_n1mm_to_k3` | string | Raw dump for bytes **N1MM → K3** (relative to config dir or absolute) |
+| `raw_log_k3_to_n1mm` | string | Raw dump **K3 → N1MM** (same rule) |
 
 **COM10 and above (Windows):** the program expands names like `COM12` to the `\\.\COM12` device namespace internally.
 
