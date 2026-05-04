@@ -13,7 +13,7 @@ Short guide for **AI coding agents** working in this repository. Authoritative p
 
 - **NSSCATMods** is a **serial man-in-the-middle** between **N1MM** and an **Elecraft K3** (COM0COM virtual port on the N1MM side, USB–RS-232 on the rig side). **K3 only** — no second-radio profiles.
 - **CAT reference:** Programmer’s Reference PDF linked in `Docs/IMPLEMENTATION_PLAN.md` §3.3.
-- **Non‑negotiables:** two **independent** asyncio pipelines (no shared parse buffers or framing state), **strict JSON** config beside the executable, **no synthetic CAT replies**. **Phase 1** is pass-through + framing + capture; drop/fiction rules apply in later phases per the plan.
+- **Non‑negotiables:** two **independent** asyncio pipelines (no shared parse buffers or framing state), **strict JSON** config beside the executable, **no synthetic CAT replies**. **Phase 1** is pass-through + framing + capture; **Phase 2+** applies **K3→N1MM frequency substitution** per **`IMPLEMENTATION_PLAN.md` §6** (not N1MM-side drops or full “fiction” state).
 
 ## Cursor rules / doc index
 

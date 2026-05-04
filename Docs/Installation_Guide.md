@@ -186,5 +186,5 @@ These depend on **your** PC, drivers, and contest workflow:
 | Topic | Document |
 | :--- | :--- |
 | JSON keys, capture formats, GUI vs `--no-gui` | `Docs/USERS_GUIDE.md` |
-| Bridge architecture, framing, future fiction/drop phases | `Docs/IMPLEMENTATION_PLAN.md` |
+| Bridge architecture, framing, Phase 2+ K3→N1MM frequency substitution | `Docs/IMPLEMENTATION_PLAN.md` |
 | AI / Python path conventions | `AGENTS.md`, `.cursor/rules/` |

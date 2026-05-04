@@ -51,7 +51,7 @@ The Tkinter GUI **Save** button writes to `nsscatmods.json` in that same default
 
 ## 4. Configuration file (`nsscatmods.json`)
 
-The file must be **valid JSON** with **exactly** these keys (no extras, no omissions) and `"version": 1`:
+The file must be **valid JSON** with **exactly** these keys (no extras, no omissions) and `"version": 1` for **Phase 1**. When Phase 2 ships, **`version`** and additional keys (**`ham_bands`**, **`mode_edge_map`**, etc.) will be documented here and in **`IMPLEMENTATION_PLAN.md` §4.4** — until then, do not add unknown keys or the loader will reject them.
 
 | Key | Type | Meaning |
 | :--- | :--- | :--- |
@@ -144,4 +144,4 @@ The parser accepts messages matching: **1–3 ASCII letters**, then **printable 
 ## 12. Support files
 
 - `nsscatmods.json.example` — template configuration.
-- `Docs/IMPLEMENTATION_PLAN.md` — full design including future drop/fiction phases.
+- `Docs/IMPLEMENTATION_PLAN.md` — full design including Phase 2+ **K3→N1MM frequency substitution** (`ham_bands`, mode→edge JSON, **§6.6** normative fields).

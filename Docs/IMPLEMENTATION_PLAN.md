@@ -6,10 +6,36 @@ This document captures the agreed design from requirements discussions. It is th
 
 ## 1. Purpose and context
 
-- **Goal:** Participate in the **Armed Forces Day Cross-Band Communications Test** with the **physical radio** on **split** (transmit outside amateur allocations, receive inside them), while **N1MM** remains configured as if it were talking to that radio normally.
-- **N1MM limitation:** N1MM refuses or fights operation when it believes transmit is outside amateur bands.
-- **Approach:** A **serial man-in-the-middle** between N1MM and the rig. N1MM uses a **COM0COM virtual port**; NSSCATMods bridges that leg to the **real USB–RS-232 COM port**. The **radio is configured on the front panel** (including memories). CAT is **not** used to set cross-band split or military TX frequency through this bridge.
-- **NSSCATMods role:** (a) **Drop or alter** selected **N1MM → radio** messages so the rig is not driven by N1MM into forbidden states; (b) **Rewrite** selected **radio → N1MM** messages so N1MM sees **fiction**: non-split, VFO-A-centric, **in-band** frequency for its band logic, with **mode** matching **actual transmit mode** on the rig.
+### 1.1 Goal
+
+- **Operational goal:** Support **cross-band / split** operation (e.g. **Armed Forces Day Cross-Band Test**) where the **physical K3** may **transmit** outside U.S. amateur allocations while **receiving** inside them, with **N1MM Logger+** on a **COM0COM virtual serial** path behaving as if it were connected to a normal in-band K3 for **band-gating** purposes.
+
+### 1.2 N1MM limitation (problem)
+
+- **N1MM** applies its own **band checks** before it will key the radio. If it believes **transmit frequency** is outside **amateur bands**, it may **refuse to start transmission** even when the operator and station have legally configured the rig for the event.
+
+### 1.3 Approach (bridge)
+
+- **Serial MITM:** N1MM ↔ **virtual COM** ↔ **NSSCATMods** ↔ **physical COM** ↔ **K3**.
+- **N1MM → K3:** **Transparent pass-through** of every **valid, complete** CAT message (split, frequency, mode, VFO, etc.). **CAT may** configure **split** and **TX frequency** on the radio through the bridge when the operator and regulations allow it.
+- **K3 → N1MM:** **Parse** radio-originated CAT. For fields **listed in §6.6** that carry **transmit frequency** or the **frequency of the VFO currently used for transmit**, if the numeric frequency is **outside** the **union** of configured **amateur band intervals** (§4.4), **replace** it with a substitute **inside** that union (§6.3). **No** extra synthetic responses are added—only bytes on **existing** messages are changed.
+- **Mode display:** **Do not** rewrite **`MD`**, **`IF.m`**, or any other **mode** field in outgoing traffic. **Mode** from the radio is used **only** to choose **low vs high band edge** for substitution (§6.3), via **JSON** mapping of Elecraft mode codes.
+
+### 1.4 Design rationale (why requirements changed)
+
+| Earlier plan | Change and reason |
+|--------------|-------------------|
+| **Drop** selected **N1MM → K3** messages | Operators need **full CAT** from N1MM to the K3 (split, TX/RX frequency, mode, VFO). Dropping those commands removed essential logger control. |
+| **“Fiction”**: non-split, **VFO-A-centric**, consistent rewrites across `IF` / `FA` / `FB`, implied **mode** alignment for N1MM | We only need to satisfy **N1MM’s transmit band check**, not a full alternate radio state. **Mode rewriting** was dropped to avoid misrepresenting the rig to N1MM. |
+| **In-band** = union of **separate CW and SSB sub-segments** per band | Replaced by **one inclusive `[low_hz, high_hz]` per band** in JSON. **No** “CW allocation vs phone allocation” logic—only **inside vs outside** the configured hull. |
+| **60 m out of scope** | **60 m is in scope:** **5_332_000 … 5_405_000 Hz** (5332–5405 kHz), same pattern as other bands (values live in JSON). |
+| **Rewrite every possible frequency field** | **Only** fields in **§6.6** (normative) plus **PDF-backed** conditions. Undocumented or speculative fields are **not** modified. |
+| **Corpus-first discovery** of message types | **Spec-first:** this document + **Elecraft Programmer’s Reference** define what to touch; captures (§8) support **verification**, not ad-hoc guessing. |
+
+### 1.5 NSSCATMods role (concise)
+
+- **Pipeline A:** N1MM → parse/buffer → **forward** → K3 (no policy drops).
+- **Pipeline B:** K3 → parse/buffer → update **cache** → **frequency substitution** (§6) → N1MM.
 
 ---
 
@@ -26,8 +52,8 @@ This document captures the agreed design from requirements discussions. It is th
 
 - **One OS process.**
 - **Two independent asyncio pipelines:**
-  - **Pipeline A:** N1MM (virtual COM) → parse/buffer → classify → drop or forward → write radio (physical COM).
-  - **Pipeline B:** Radio (physical COM) → parse/buffer → classify → fiction rewrite or forward or drop → write N1MM (virtual COM).
+  - **Pipeline A:** N1MM (virtual COM) → parse/buffer → forward → write radio (physical COM).
+  - **Pipeline B:** Radio (physical COM) → parse/buffer → classify → frequency substitution or forward → write N1MM (virtual COM).
 - **No shared mutable state** between pipelines except deliberately shared **code** and process-wide services (e.g. minimal metadata logging, optional capture file handles opened once).
 - **Do not** share **parse buffers**, parser state machines, or framing state between the two pipelines.
 - **Bad pattern (explicitly rejected):** one global parser, one shared buffer, or a coarse lock that blocks one direction while handling the other.
@@ -46,7 +72,7 @@ This document captures the agreed design from requirements discussions. It is th
 - **Terminator in the manual:** The reference defines SET/GET/RSP syntax with a **terminating semicolon (`;`)** as part of the command/response (e.g. “SET commands use … a terminating semicolon”). That **`;` is the CAT-level message terminator** for framing in this project.
 - **Extraneous bytes (not part of Elecraft message grammar):** Any octet that **does not** belong to the **in-progress or completed** K3 message under the parser’s rules (including **`\\r`**, **`\\n`**, or any other junk **outside** a valid message) is **swallowed**: **discarded** from message assembly and **does not** appear in **message-oriented** logs (§8.2.1). Treat these as **likely line/link errors** unless proven otherwise. **Do not** assume particular extra bytes exist in real traffic — use **raw** capture (§8.2.2) to see whether they occur. Maintain a **running count** of swallowed bytes **per serial leg** (N1MM→K3 parser vs K3→N1MM parser) for §8.1.
 - **Raw capture:** The **`od`-style** stream logs **every octet** as received on the wire **before** the parser removes extraneous bytes from the CAT message path, so swallowed bytes are still visible in hex.
-- **Complete messages only** toward classification and fiction logic.
+- **Complete messages only** toward classification and **K3→N1MM frequency substitution** (Phase 2+).
 - **Partial message** then **new valid start** or **malformed** data: **drop** consumed bytes and **resync** to the next **valid** message (radio-specific rules).
 - **Phase 1** must include **working framing** before any capture that claims to be “per message.”
 
@@ -65,13 +91,19 @@ This document captures the agreed design from requirements discussions. It is th
 - JSON specifies **virtual COM** (N1MM side) and **physical COM** (radio side), and **baud rates** for each (do **not** read baud from OS).
 - Program requires **exclusive** access to both ports. If either port cannot be opened exclusively → **error to CLI and exit** (no startup retry for “in use”).
 
-### 4.3 Configurable message lists (stable identifiers)
+### 4.3 Frequency substitution (Phase 2+)
 
-- **From Phase 2 onward:** two lists (or equivalent structure), **maintainable without code changes** where possible:
-  - **N1MM → radio:** identifiers for messages to **drop** or **modify** (initially: split-related, frequency change, mode set, VFO select — exact Elecraft command types from PDF + project table).
-  - **Radio → N1MM:** identifiers for messages to **modify** (fiction) or **drop** under narrow rules (see §6.3).
-- Use **stable string identifiers** aligned with CAT types (`IF`, `FA`, `FB`, `MD`, `SP`, …), not ad-hoc regex as the primary key.
-- **Phase 1** does not apply these lists; traffic is **pass-through** only (see §10).
+- **Normative field list:** Which CAT types and subfields may be rewritten is fixed in **§6.6** and the **Elecraft Programmer’s Reference**; code must match the spec, not ad-hoc regex as the authority.
+- **N1MM → K3:** No separate “drop list.” **Pass-through** only.
+
+### 4.4 Amateur band hulls (JSON; no magic numbers in code)
+
+- **Bands in use for this product:** **80 m, 60 m, 40 m, 20 m** only (no 15 m / WARC / etc. unless the spec and JSON are extended later).
+- **Each band** is exactly **one** inclusive interval `[low_hz, high_hz]`, stored in **`nsscatmods.json`** (or a JSON fragment included by reference—same strictness rules as §4.1).
+- **60 m default** (overridable in JSON): **5_332_000 Hz** through **5_405_000 Hz** (5332–5405 kHz).
+- **80 / 40 / 20 m** limits are **operator-supplied** in JSON for the station’s **license class and region**; the implementation **must not** hard-code those numbers.
+- **“In band”** for substitution decisions: frequency `f` is in-band iff it lies in **any** configured interval (closed bounds as defined in JSON schema).
+- **Phase 1** ignores this section; traffic is pass-through (see §10).
 
 ---
 
@@ -85,51 +117,53 @@ This document captures the agreed design from requirements discussions. It is th
 
 ## 6. Behavioral rules (K3 only; from Phase 2 onward)
 
-**Phase 1** runs a **transparent** bridge (no drops, no fiction). The rules in §6.1–§6.4 apply once drop/fiction handling is implemented.
+**Phase 1** is **transparent** (no substitution). The rules in §6.1–§6.6 apply when Phase 2+ frequency substitution is implemented.
 
 ### 6.1 N1MM → radio
 
-- Messages matching the **drop/modify list** (e.g. enter/configure **split**, change **TX/RX frequency**, set **mode**, **VFO select**) are **not forwarded** to the radio (exact set maintained in JSON + code validation).
-- All other **complete, valid** messages are **forwarded unchanged**.
-- **No synthetic replies** to N1MM for dropped commands (N1MM owns timeouts / retry behavior).
+- **Forward** every **complete, valid** K3-framed message **unchanged** to the physical port.
+- **No** policy-based drops on this leg. **No** synthetic replies to N1MM.
 
-### 6.2 Radio → N1MM — fiction
+### 6.2 Radio-side cache (before substitution)
 
-- **Goal:** N1MM always sees the rig **not in split**, **VFO A** as the logical carrier for both TX and RX for its checks, and a **frequency inside** the amateur segments below. **Mode** in fiction matches **actual transmit mode** on the rig (see §6.4).
-- **Fiction frequency source (dynamic, not from JSON):**
-  - Parse **actual** VFO frequencies from **radio-sourced** traffic (before fiction), using **FA** / **FB** and **`IF`** field `[f]` per PDF definitions as applicable.
-  - Define **“in ham band”** as frequency in the **fully inclusive** unions of CW + SSB segments (Region 2–style per operator specification):
+- Maintain a **cache** from **radio-sourced** (K3→bridge) **parsed** traffic only, updated before rewriting outbound text:
+  - **VFO frequencies:** `FA`, `FB` as applicable.
+  - **Which VFO is TX:** `FR`, `FT`, `SP`, `IF` split / VFO-related fields per **Programmer’s Reference** (exact field meanings are PDF-normative).
+  - **Operating mode for edge choice:** `MD` / `MD$` and any **status** fields the PDF defines as reporting the mode used for **transmit** (do **not** rewrite these strings outbound—**read only**).
+- **Until the transmit VFO (A or B) is known** from the cache, **perform no frequency substitution** on any message that depends on that knowledge (see §6.6). Forward unchanged.
+- **Digital modes** are **out of scope** for this project; if they appear, behavior follows JSON mapping (e.g. treat like a listed phone mode) or documented default.
 
-| Band | CW (kHz) | SSB (kHz) | Union for “in band” (Hz) |
-|------|-----------|-----------|---------------------------|
-| 80 | 3500–3600 | 3600–4000 | 3_500_000 – 4_000_000 |
-| 40 | 7000–7125 | 7125–7300 | 7_000_000 – 7_300_000 |
-| 20 | 14000–14150 | 14150–14350 | 14_000_000 – 14_350_000 |
-| 15 | 21000–21200 | 21200–21450 | 21_000_000 – 21_450_000 |
+### 6.3 Substitution rule (frequency only)
 
-  - **60 m:** **Out of scope** for this program (no special handling required).
-  - Choose the frequency for fiction: if **VFO A** is in the union, use **A**; else if **VFO B** is in the union, use **B**; if **both** in union, use **VFO A**.
-  - Rewrite listed **radio → N1MM** message types so N1MM sees that frequency on **VFO A**, **not split**, consistent fields across related responses (`IF`, `FA`, `FB`, etc. — per list).
+- For each **eligible field** (§6.6), let `f` be the decoded **Hz** value currently in that field **as sent by the radio** (before substitution).
+- If `f` is **inside** the **union** of the four configured **§4.4** intervals → **leave the field unchanged**.
+- If `f` is **outside** all intervals → replace `f` with a substitute frequency `f'` **inside** the union:
+  - Determine **which band row** supplies the substitute (implementation: use the **JSON-configured** band whose `[low_hz, high_hz]` is **closest** to `f` by a deterministic rule documented in code comments, e.g. minimize distance to the interval; ties broken by **fixed order** `80 → 60 → 40 → 20` in config).
+  - **Edge choice:** Using the **current transmit mode** from the cache (Elecraft **`MD` / `MD$`** encoding as applicable), map mode → **`low_hz`** or **`high_hz`** of **that** band row via **JSON** (`mode_to_low_edge`, `mode_to_high_edge` lists of mode codes, or equivalent). **Do not** infer CW vs phone from frequency—**only** from radio-reported mode + JSON.
+  - **Unlisted mode** for edge mapping: behavior defined in JSON (e.g. default edge, or **no substitution** and metadata log)—no silent guess in code beyond that default.
+- **RIT / XIT:** **Never** modify RIT/XIT sub-fields inside `IF` (or elsewhere). **Only** the **`[f]`** 11-digit operating frequency sub-field when §6.6 says it is eligible **and** it represents **TX carrier** per PDF for the current `FR`/`FT`/`SP` state.
 
-### 6.3 Radio → N1MM — when to drop
+### 6.4 `IF` message (Programmer’s Reference)
 
-- **Recommendation (adopted):** Drop **only** message types that **carry fiction frequency** (types on the **radio → N1MM** modify list that include frequency for N1MM’s purposes, e.g. `IF`, `FA`, `FB`, …) when **no** VFO frequency lies in the **in-band union** above.
-- **Do not** drop unrelated traffic (e.g. identifiers that do not carry that fiction), so N1MM still receives `ID`, metering, etc., when possible.
-
-### 6.4 Transmit mode for fiction (K3)
-
-- **IF** response format (from Programmer’s Reference):  
-  `IF[f]*****+yyyyrx*00tmvspbd1*;`  
-  where **`m`** = operating mode (MD encoding), **`t`** = TX vs RX, **`p`** = split, **`v`** = RX VFO select, **`[f]`** = 11-digit operating frequency (RIT/XIT excluded).
-- **`IF.m` alone is insufficient** in all split/RX states; derive **transmit mode** for fiction as:
-  - Maintain a **cache** updated from **parsed radio-sourced** messages: **`MD` / `MD$`** (VFO A vs B mode), **`FT` / `FR`** (or their responses) for **which VFO transmits**, **`SP` / `IF.p`** for split.
-  - **Split off:** use **`MD`** (single-VFO path); **`IF.m`** should align in practice — optional cross-check during development.
-  - **Split on:** **TX mode = `MD` if TX VFO is A, else `MD$` if TX VFO is B`**. If still unknown, use **`IF.m` while `IF.t == 1`** (on-air) as fallback; otherwise **last known TX mode** or align with drop policy for fiction-bearing types only.
-- Apply derived mode when rewriting fiction fields in **`IF`** and any other listed types that expose mode to N1MM.
+- **Format** (illustrative): `IF[f]*****+yyyyrx*00tmvspbd1*;` where **`[f]`** = 11-digit operating frequency, **`t`** TX/RX, **`m`** mode, **`p`** split, **`v`** RX VFO select, RIT/XIT in `r`/`x` per PDF.
+- **Rewrite `IF`’s `[f]`** only when §6.6 marks the field as **TX operating frequency** for the **current** radio state. **Do not** change **`m`**, **`t`**, **`p`**, **`v`**, RIT/XIT, or other sub-fields for substitution purposes.
 
 ### 6.5 Reference: Elecraft `IF` fields (implementation detail)
 
 - `[f]` — 11-digit frequency; spaces as specified; RIT/XIT sign and offset; `r`, `x`; **`t`** TX/RX; **`m`** mode; **`v`** RX VFO A/B; **`s`** scan; **`p`** split; extended `b`, `d`; trailing compatibility fields per PDF.
+
+### 6.6 Normative table — K3 → N1MM fields eligible for frequency substitution
+
+Only the following **message prefixes / fields** may have **frequency digits** rewritten. All other traffic is **forwarded unchanged**. Rows **must** stay aligned with the **Elecraft Programmer’s Reference**; extend this table (and the parser) together when new fields are proven necessary for N1MM band gating.
+
+| CAT prefix | Field | Eligible for substitution when | Notes |
+|------------|-------|----------------------------------|--------|
+| `FA` | 11-digit VFO A frequency | **TX VFO is A** (per §6.2 cache) **and** frequency outside §4.4 union | `FA` reports VFO A only. |
+| `FB` | 11-digit VFO B frequency | **TX VFO is B** **and** frequency outside §4.4 union | `FB` reports VFO B only. |
+| `IF` | **`[f]` only** | PDF defines `[f]` as **transmit carrier** for the current `FR`/`FT`/`SP`/split state **and** value outside §4.4 union | **Never** alter `m`, RIT/XIT, or other `IF` sub-fields. |
+| *(extend)* | — | Same rules: TX or TX-VFO frequency only, PDF + this table | Add a row before implementation touches a new message type. |
+
+**Fields not listed:** **do not** modify, even if a frequency-like number appears (no speculative rewrites).
 
 ---
 
@@ -159,19 +193,19 @@ Capture is **two independent requirements** (different purposes, different forma
 - **Encoding rules (not the same as `od`-style hex dumps):** Each record is the **accepted message byte sequence only** (extraneous wire bytes were removed by the parser per §3.3 and are **not** duplicated here).
   - **Printable ASCII** includes **space (`0x20`)** — emit the literal character.
   - Any byte **inside that accepted sequence** that is **not** printable ASCII is written as **`0x`** + **two lowercase** hex digits (`0-9a-f`). **Do not** insert **ASCII spaces** (or other separators) **between** successive `0xhh` escapes in the same record — e.g. avoid `0x1b 0x1b` (two tokens separated by a space); use `0x1b0x1b` instead so a line cannot be misread as “how many spaces between hex groups?” **Underscores** are **not** part of the specified output format. This rule is about **message-log encoding only**; it is unrelated to Elecraft’s **`;`** terminator (which already ends the CAT message on the wire).
-- **Purpose:** Corpus for choosing **stable identifiers** and field-level edits (§4.3 / §6).
+- **Purpose:** **Regression** and verification of framing and **§6.6** field handling; **not** the authority for which fields to rewrite (the spec + PDF are).
 
 #### 8.2.2 Raw binary capture (`od`-style; all octets on the wire)
 
 - **When:** Optional flag (CLI/GUI); **two files** (one per **direction** through the bridge: bytes from N1MM toward K3, bytes from K3 toward N1MM).
 - **What:** **Every octet** read from the serial driver on that leg is appended to the dump — **before** the parser drops extraneous bytes from the CAT path. So **`;`**, spaces inside real traffic, **and any swallowed junk** (e.g. `\\r` / `\\n` if they appear) all show up here. This is the **continuous raw stream** for that direction. **Wire fidelity:** the dump’s **payload** is **all bytes from the wire, nothing else** — **no** invented octets and **no** characters (including **`_`**) presented **as if** they were received from serial when they were not. Each fixed-width **hex pair** in the data columns maps **1:1** to one received byte.
 - **Format:** **`od`-style** human-readable dump: offset from **start of that file**, fixed-width **hex** for each byte (leading zeros), and a **translation column** of printable characters (classic `od -Ax -tx1 -c` spirit). Offsets, column gaps, and **line breaks** are **file layout only** — they are **not** serial bytes. **Note:** In typical `od -c` output, **space** may be shown differently from how the **message log** (§8.2.1) shows a literal space inside CAT text — that is acceptable; the **hex columns are authoritative** for raw files.
-- **Post–Phase 1:** If fiction is enabled, define whether raw logs are **pre-fiction**, **post-fiction**, or both on the N1MM-bound leg; Phase 1 is pass-through, so raw bytes **toward N1MM** are exactly what the K3 sent.
+- **Post–Phase 1:** On the **K3 → N1MM** leg, **message-oriented** logs (§8.2.1) should record **post-substitution** accepted messages (what N1MM sees). **Raw** dumps (§8.2.2) remain **wire-faithful** (pre-parser / pre-substitution octets as read from the driver). Phase 1 pass-through: raw toward N1MM equals what the K3 sent.
 
 ### 8.3 Purpose of capture
 
-- **Phase 1:** Build a **corpus** of real N1MM↔K3 exchanges to lock **stable identifiers** and field-level edits for §4.3 / §6.
-- **Later:** Regression and parser tuning when drop/fiction lists change.
+- **Phase 1:** Record real N1MM↔K3 exchanges for **debugging** and **parser** validation.
+- **Phase 2+:** **Regression** when extending **§6.6** or JSON band/mode maps.
 
 ---
 
@@ -191,7 +225,7 @@ Goal: run between **N1MM (COM0COM virtual port)** and the **K3 (physical USB–R
 2. **Tkinter configuration GUI:** Choose **virtual COM** (COM0COM side used by N1MM), **physical COM** (K3), **baud rate for each port**; **save/load** strict JSON beside the executable (fixed filename); **Start / Stop** the bridge.
 3. **Asyncio dual serial bridge:** **Exclusive** opens on both ports; failure → error and exit (§4.2). **Two independent pipelines** (§3.1); **no shared** parse buffers between them.
 4. **K3 framing (required in Phase 1):** Buffer incoming bytes on each leg; recognize **complete K3 CAT messages**; **drop + resync** on malformed / partial-then-new-start per §3.3. **Writes:** one complete message at a time per TX stream (§3.2).
-5. **Transparent pass-through:** Forward every **valid complete** message unchanged in both directions (no §6 drop/fiction yet).
+5. **Transparent pass-through:** Forward every **valid complete** message unchanged in both directions (no §6 substitution yet).
 6. **Capture for analysis:**
    - **Message capture (required):** per **§8.2.1** — each **complete command** (N1MM→K3) and **complete response/status** (K3→N1MM), with non-printables as **`0xhh`** (lowercase, **no** space-delimited hex inside a record).
    - **Raw `od`-style capture (optional):** per **§8.2.2** — CLI or GUI flag enables **two** files logging **all octets** on each leg.
@@ -200,17 +234,19 @@ Goal: run between **N1MM (COM0COM virtual port)** and the **K3 (physical USB–R
 ### Phase 2 and beyond
 
 - **Strict config + headless path:** Finalize CLI (`--no-gui`, capture toggles), reconnect behavior (§7) if not already done.
-- **N1MM → radio:** Apply **drop** list by stable identifiers (§4.3, §6.1); metadata log drops only.
-- **Radio-side cache:** Parse and cache `FA` / `FB` / `IF` / `MD` / `MD$` / `FR` / `FT` / `SP` (as present) for fiction and TX mode (§6.4).
-- **Radio → N1MM:** Apply **fiction** (§6.2) and **targeted drops** (§6.3).
-- **Docs:** COM0COM wiring, N1MM port setup, JSON schema, identifier tables, Elecraft PDF link.
+- **JSON schema bump:** Add **`ham_bands`**, **`mode_edge_map`** (or equivalent names), and any defaults for **unlisted modes** (§4.4, §6.3). **No** band limits as numeric literals in source except where required for schema examples in docs.
+- **N1MM → radio:** Remains **pass-through** (§6.1).
+- **Radio-side cache:** Implement §6.2 (`FA` / `FB` / `IF` / `MD` / `MD$` / `FR` / `FT` / `SP` as present).
+- **Radio → N1MM:** Implement **§6.3** substitution on **§6.6** fields only; extend §6.6 + parser only with PDF-backed rows.
+- **Docs / example JSON:** Update **`nsscatmods.json.example`**, **`USERS_GUIDE.md`**, COM0COM wiring, Elecraft PDF link.
 
 ---
 
 ## 11. Out of scope
 
 - **Non-K3 radios** (no alternate CAT stacks in-repo).
-- 60-meter band logic (fiction band unions).
+- **Amateur bands other than 80 / 60 / 40 / 20 m** in the default product configuration (may be added later via JSON + spec extension).
+- **Digital modes** as a first-class contest feature (no special CAT beyond JSON mode mapping).
 - Windows installer / MSI.
 - Synthetic ACKs or full radio emulation.
 - Changing N1MM’s configured radio “family” away from the physical K3 protocol.
@@ -231,3 +267,4 @@ Goal: run between **N1MM (COM0COM virtual port)** and the **K3 (physical USB–R
 - **Revision:** §8.2 split into **message-oriented** vs **`od`-style raw** requirements; raw logs **all bytes**; message log uses **`0xhh`** (lowercase, not space-delimited) for non-printables inside accepted messages.
 - **Revision:** §3.3 / §8.2 — **extraneous** wire bytes **swallowed** by the parser (not part of Elecraft message structure); they appear **only** in raw dumps, not message logs. **Do not** assume specific junk bytes exist until raw captures show them.
 - **Revision:** §8.1 — on **normal exit**, emit **swallowed-byte counts** per leg to CLI; omit on most error/abort paths (not exhaustive).
+- **Revision (2026):** **Major requirements change** — §1 / §6 / §4 / §10 / §11. **N1MM→K3** is **full pass-through** (CAT may set split / out-of-band TX). **K3→N1MM** applies **frequency-only substitution** on **§6.6** fields when outside **JSON `ham_bands`** (80/60/40/20); **mode** from radio selects **low vs high edge** via JSON; **no `MD` / `IF.m` rewrites**; **RIT/XIT untouched**; **no** N1MM-side drops; **60 m** included; **normative field table** added (**§6.6**). Rationale in **§1.4**.

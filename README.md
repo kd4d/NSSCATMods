@@ -78,7 +78,7 @@ NOTICE                  # Development / provenance (plain text; Layer C disclosu
 
 ## Status
 
-**Phase 1** is implemented: connect, GUI, framing, pass-through, capture, swallowed-byte summary on orderly exit. **Drop / fiction** CAT handling is specified in `Docs/IMPLEMENTATION_PLAN.md` for later phases.
+**Phase 1** is implemented: connect, GUI, framing, pass-through, capture, swallowed-byte summary on orderly exit. **K3→N1MM frequency substitution** (in-band display for N1MM, JSON band hulls, **§6.6** field table) is specified in `Docs/IMPLEMENTATION_PLAN.md` for later phases; **N1MM→K3** remains pass-through.
 
 ## Reference
 

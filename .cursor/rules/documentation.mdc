@@ -7,7 +7,7 @@ alwaysApply: true
 
 **Running Python or pip in the Cursor terminal:** use Miniforge and the **`nsscatmods`** env — see `.cursor/rules/miniforge-python.mdc` (full path to `python.exe`; do not rely on bare `python` on PATH).
 
-Before changing bridge behavior, fiction, drop lists, or serial handling, read:
+Before changing bridge behavior, **K3→N1MM frequency substitution**, JSON band maps, or serial handling, read:
 
 | Topic | Path |
 | :--- | :--- |
@@ -26,6 +26,6 @@ Before changing bridge behavior, fiction, drop lists, or serial handling, read:
 - **Python:** Use the Miniforge env interpreter by full path (see `miniforge-python.mdc`).
 - **Architecture:** Read `nsscatmods-core.mdc` and `Docs/IMPLEMENTATION_PLAN.md` §3–§8 before refactoring pipelines, parsers, or writers. Two pipelines must not share parse buffers or framing state.
 - **Config:** JSON beside the executable is **strict** (no silent defaults for required keys). Failing load → error and exit.
-- **Fiction / drops:** Apply only **after Phase 1** (`IMPLEMENTATION_PLAN.md` §6). Do not invent synthetic replies. Phase 1 is **pass-through** plus **message capture** — do not add drop/fiction there unless the plan changes.
+- **Phase 2+ substitution:** Apply only **after Phase 1** (`IMPLEMENTATION_PLAN.md` §6, **§6.6**). Do not invent synthetic replies. Phase 1 is **pass-through** plus **message capture** — do not add substitution on the N1MM→K3 leg unless the plan changes.
 - **GUI:** Tkinter for **COM ports and baud rates** (COM0COM leg + physical K3 leg); CLI must support running without GUI per the plan.
 - **WRTC-Propagation:** This repo is separate; do not copy IV&V adversary package workflow unless explicitly asked to add similar verification docs here.

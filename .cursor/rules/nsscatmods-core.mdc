@@ -24,7 +24,7 @@ Do not contradict **`Docs/IMPLEMENTATION_PLAN.md`** without an explicit project 
 ## CAT behavior (K3)
 
 - **Phase 1:** **Transparent pass-through** of framed messages only; **capture** complete commands and status for analysis (`IMPLEMENTATION_PLAN.md` §10 Phase 1, §8.2).
-- **Phase 2 onward (`IMPLEMENTATION_PLAN.md` §6):** **N1MM→radio:** drop or modify only per **stable identifier lists** in config + code validation. **Radio→N1MM:** **fiction** and **targeted drops** per plan (non-split, VFO-A-centric display, ham-band frequency, TX mode derivation §6.4; drop only fiction-frequency-bearing types when no in-band VFO §6.3).
+- **Phase 2 onward (`IMPLEMENTATION_PLAN.md` §6):** **N1MM→radio:** **pass-through** (no policy drops). **Radio→N1MM:** **frequency-only substitution** on **§6.6** fields when outside JSON **`ham_bands`**; **mode** from radio + JSON picks **low vs high** band edge; **no `MD` / mode rewrites**; **RIT/XIT untouched**; unknown TX VFO → no substitution until cache is known.
 
 ## Reference
 
