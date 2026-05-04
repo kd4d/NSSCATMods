@@ -40,7 +40,7 @@ Verification of AI-generated logic was performed by the maintainer through manua
 
 2. Copy `nsscatmods.json.example` to **`nsscatmods.json`** in the directory from which you will run the app (typically the repo root — this is the “executable directory” for a source checkout).
 
-3. Wire COM0COM, N1MM, and the K3 per **`Docs/Installation_Guide.md`**, then edit `nsscatmods.json`: set `virtual_com`, `physical_com`, baud rates, capture flags, and log filenames (all keys are **required**; see `Docs/USERS_GUIDE.md`).
+3. Wire COM0COM, N1MM, and the K3 per **`Docs/Installation_Guide.md`**, then edit `nsscatmods.json`: set `virtual_com`, `physical_com`, baud rates, capture flags, and log filenames (all keys are **required**; see `Docs/USERS_GUIDE.md`). **Relative** log paths are resolved from the **directory that contains the active `nsscatmods.json`** (see **`Docs/USERS_GUIDE.md`** §3).
 
 4. Run the GUI (default):
 
@@ -48,13 +48,21 @@ Verification of AI-generated logic was performed by the maintainer through manua
    python -m nsscatmods
    ```
 
-   Or headless from JSON:
+   Or headless from JSON in the current directory:
 
    ```powershell
    python -m nsscatmods --no-gui
    ```
 
-   Use `Ctrl+C` in the console to stop the headless bridge; stderr prints a **swallowed-byte summary** on normal shutdown.
+   Or headless with an explicit config path:
+
+   ```powershell
+   python -m nsscatmods --no-gui --config D:\configs\nsscatmods.json
+   ```
+
+   Use `Ctrl+C` in the console to stop the headless bridge; stderr prints a **swallowed-byte summary** on normal shutdown after both COM ports opened successfully.
+
+On **Windows**, the bridge requests **exclusive** access to each COM port when the installed **pyserial** build supports it (see **`Docs/Installation_Guide.md`** §7).
 
 ## Project layout
 
@@ -66,7 +74,7 @@ nsscatmods/           # Python package
   capture.py          # Message logs + od-style raw writer
   bridge.py           # Asyncio dual relay
   gui.py              # Tkinter UI
-  serial_util.py      # COM10+ device path helper
+  serial_util.py      # Windows COM → ``\\.\`` device path
 Docs/
   IMPLEMENTATION_PLAN.md
   USERS_GUIDE.md

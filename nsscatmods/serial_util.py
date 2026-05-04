@@ -8,15 +8,23 @@
 
 from __future__ import annotations
 
+import sys
+
 
 def normalize_com_url(name: str) -> str:
-    """Return a pyserial URL/device name suitable for COM ports (handles COM10+ on Windows)."""
+    """Return a device name suitable for pyserial on Windows.
+
+    Use the ``\\\\.\\COMn`` Win32 device namespace for **every** ``COM`` + digits
+    name (not only COM10+). That avoids legacy ``CreateFile`` quirks and matches
+    Microsoft’s guidance for reliable serial opens.
+    """
     n = name.strip()
     if not n:
         return n
     upper = n.upper()
     if upper.startswith("COM") and upper[3:].isdigit():
+        if sys.platform == "win32":
+            return "\\\\.\\" + n
         if int(upper[3:]) > 9:
-            # Win32 device namespace: \\.\COM10 — four leading backslashes in source → two in string, etc.
             return "\\\\.\\" + n
     return n

@@ -97,7 +97,7 @@ to create a **paired** null-modem pair and (if you use them) **friendly `COMx` n
 
 Write down the **COM numbers** exactly as shown (e.g. `COM5`, `COM12`). Use the same strings in **N1MM**, **`nsscatmods.json`**, and the **NSSCATMods GUI**.
 
-**COM10 and above:** NSSCATMods expands high COM numbers to the `\\.\COMxx` form internally; you may still enter `COM12` in JSON/GUI.
+**Windows device path:** NSSCATMods opens `COMn` ports via the `\\.\COMn` namespace internally (you still type `COM9` / `COM12` in JSON/GUI).
 
 ---
 

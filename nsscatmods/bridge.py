@@ -40,11 +40,11 @@ def _serial_open_kwargs(url: str, baudrate: int) -> dict[str, object]:
 
 def _access_denied_hint(port_label: str, raw_name: str) -> str:
     return (
-        f"Failed to open {port_label} {raw_name!r}: access denied. "
-        "Another program may already have that COM open, or `virtual_com` may be the same port N1MM uses "
-        "(they must be opposite ends of one COM0COM pair). Close serial terminals / other loggers, exit N1MM "
-        "to test, confirm the mate port in Device Manager or com0com setupc, then start NSSCATMods before N1MM "
-        "per Docs/Installation_Guide.md §7."
+        f"Failed to open {port_label} {raw_name!r}: access denied after retry. "
+        "Exit N1MM completely and run NSSCATMods alone: if the port still fails, another process holds it "
+        "(Resource Monitor → search the COM name). If it succeeds only with N1MM closed, N1MM or a second "
+        "radio row may be opening the mate port (`virtual_com` must be the CNCA/CNCB **opposite** N1MM’s COM). "
+        "Confirm `setupc list` pairings. See Docs/Installation_Guide.md §3.3 / §7."
     )
 
 

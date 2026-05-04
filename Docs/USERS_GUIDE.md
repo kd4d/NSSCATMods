@@ -12,7 +12,7 @@ This guide covers **installing**, **configuring**, and **running** NSSCATMods **
   - One **COM0COM virtual port** (or equivalent) used by **N1MM** as if it were the radio.
   - One **USB–RS-232** (or built-in) port connected to the **Elecraft K3** CAT jack.
 - **Python 3.10+** and the packages in `requirements.txt` (`pyserial`, `pyserial-asyncio`).
-- A copy of **`nsscatmods.json`** beside the program’s working directory (see §3).
+- A copy of **`nsscatmods.json`** in the **current working directory** when you start the app, unless you pass **`--config`** (see §3).
 
 ---
 
@@ -69,7 +69,7 @@ The file must be **valid JSON** with **exactly** these keys (no extras, no omiss
 | `raw_log_n1mm_to_k3` | string | Raw dump for bytes **N1MM → K3** (relative to config dir or absolute) |
 | `raw_log_k3_to_n1mm` | string | Raw dump **K3 → N1MM** (same rule) |
 
-**COM10 and above (Windows):** the program expands names like `COM12` to the `\\.\COM12` device namespace internally.
+**Windows:** the program opens `COMn` ports using the `\\.\COMn` device path internally (you still enter `COM5`, `COM9`, etc. in JSON).
 
 ---
 
@@ -106,7 +106,7 @@ When `capture_raw_od` is `true`, each direction’s **raw byte stream** (everyth
 
 ## 8. Swallowed-byte summary
 
-When the bridge stops in a **controlled** way (GUI **Stop**, orderly end of relay tasks, or **`Ctrl+C`** / `SIGINT` while running `--no-gui`), the program prints **one line to stderr** with the counts of **swallowed extraneous bytes** on each leg. It is **not** printed for every possible failure mode (see `IMPLEMENTATION_PLAN.md` §8.1).
+When the bridge stops in a **controlled** way (GUI **Stop**, orderly end of relay tasks, or **`Ctrl+C`** / `SIGINT` while running `--no-gui`), the program prints **one line to stderr** with the counts of **swallowed extraneous bytes** on each leg—**only if both COM ports had opened successfully** (no summary if startup failed before the second port opened). It is **not** printed for every possible failure mode (see `IMPLEMENTATION_PLAN.md` §8.1).
 
 ---
 
@@ -115,9 +115,9 @@ When the bridge stops in a **controlled** way (GUI **Stop**, orderly end of rela
 1. Start: `python -m nsscatmods` (no arguments).
 2. Fill in **virtual** and **physical** COM names and **baud** values.
 3. Choose capture options and log filenames.
-4. **Save JSON** writes `nsscatmods.json` (default path).
+4. **Save JSON** writes to the **currently loaded** path (default `nsscatmods.json` in the GUI’s startup directory, or the file chosen with **Load JSON…**).
 5. **Start bridge** opens both ports and begins relaying.
-6. **Stop bridge** signals an orderly shutdown, closes ports and logs, and prints the swallowed-byte summary to **stderr** (visible if you launched Python from a console).
+6. **Stop bridge** signals an orderly shutdown, closes ports and logs, and prints the swallowed-byte summary to **stderr** when both ports had been open (visible if you launched Python from a console).
 
 If the bridge fails to open a port, an error dialog explains the failure.
 
@@ -133,7 +133,7 @@ If **Start bridge** times out waiting for the asyncio loop (for example `asyncio
 python -m nsscatmods --no-gui
 ```
 
-Loads `nsscatmods.json` from the cwd (or `--config`). Runs until **Ctrl+C** or an error. The swallowed-byte summary is printed on **stderr** when the session ends in an orderly way after a successful start.
+Loads **`nsscatmods.json` from the current working directory** unless you add **`--config`** `path\to\nsscatmods.json`. Runs until **Ctrl+C** or an error. The swallowed-byte summary is printed on **stderr** when the session ends in an orderly way **after both COM ports opened successfully**.
 
 ---
 
