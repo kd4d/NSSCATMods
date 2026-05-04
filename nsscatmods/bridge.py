@@ -48,8 +48,13 @@ def _access_denied_hint(port_label: str, raw_name: str) -> str:
     )
 
 
+def _is_access_denied(exc: BaseException) -> bool:
+    s = str(exc)
+    return "Access is denied" in s or "PermissionError" in s
+
+
 async def _open_serial_exclusive(url: str, baudrate: int) -> tuple[asyncio.StreamReader, asyncio.StreamWriter]:
-    """Open COM with exclusive=True on Windows per IMPLEMENTATION_PLAN §4.2; fallback if unsupported."""
+    """Open COM with exclusive=True on Windows per IMPLEMENTATION_PLAN §4.2; fall back if unsupported or denied."""
     kwargs = _serial_open_kwargs(url, baudrate)
     try:
         return await serial_asyncio.open_serial_connection(**kwargs)
@@ -59,6 +64,17 @@ async def _open_serial_exclusive(url: str, baudrate: int) -> tuple[asyncio.Strea
             print(
                 "[NSSCATMods] serial open: exclusive=True not supported by this pyserial build; "
                 "continuing without exclusive lock.",
+                file=sys.stderr,
+            )
+            return await serial_asyncio.open_serial_connection(**kwargs)
+        raise
+    except SerialException as e:
+        # COM0COM: opening CNCB with exclusive=True can return Access denied while the mate (CNCA) is open.
+        if sys.platform == "win32" and "exclusive" in kwargs and _is_access_denied(e):
+            kwargs.pop("exclusive")
+            print(
+                "[NSSCATMods] serial open: Access denied with exclusive=True — retrying without exclusive lock "
+                "(common with COM0COM when N1MM already has the paired port open).",
                 file=sys.stderr,
             )
             return await serial_asyncio.open_serial_connection(**kwargs)

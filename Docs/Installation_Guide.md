@@ -77,8 +77,9 @@ to create a **paired** null-modem pair and (if you use them) **friendly `COMx` n
 
 ### 3.3 Operational notes for NSSCATMods
 
-- **One leg** of the pair is shared by **N1MM** and **NSSCATMods `virtual_com`** (same COM number). The **mate** leg must **not** be opened by N1MM or NSSCATMods.
-- **Line parameters** (baud, parity, data bits, stop bits) are applied by **each application** that opens a COM port. The pair passes **octets**; **N1MM**, **NSSCATMods** (`baud_virtual` / `baud_physical`), and the **K3 path** (§6) must use a **consistent** baud and framing end-to-end (typically **8N1** at the same baud).
+- **N1MM** uses **one** end of the COM0COM pair (e.g. **`setupc` → `CNCA2 PortName=COM8`**). **`virtual_com`** in **`nsscatmods.json`** must be the **other** end of that **same** pair (e.g. **`CNCB2 PortName=COM9`**). **Never** set N1MM and NSSCATMods to the **same** `COMn` — each app holds a different leg of the virtual null-modem.
+- **COM0COM + Windows:** If **`virtual_com`** fails with **Access denied** while N1MM already has the mate port open, NSSCATMods **retries once without** the pyserial **`exclusive`** lock and prints a one-line notice to **stderr** (common driver behavior). The physical K3 port still uses exclusive open when the OS allows it.
+- **Line parameters** (baud, parity, data bits, stop bits) are applied by **each application** that opens a COM port. The pair passes **octets**; **N1MM**, **NSSCATMods** (`baud_virtual` / `baud_physical`), and the **K3 physical serial path** described in **this guide §6** (rear RS‑232 vs USB—**not** `IMPLEMENTATION_PLAN.md` §6) must use a **consistent** baud and framing end-to-end (typically **8N1** at the same baud).
 
 **Windows 10 / 11 note:** Driver signing / test-signing / UAC issues are described in **your** `ReadMe.txt` for that era of COM0COM; follow **that** file, not this guide, for remediation steps.
 
@@ -166,7 +167,7 @@ NSSCATMods `physical_com` is always whatever **COM port Windows assigns** to the
 
 1. Complete **§3–§6** so you know **virtual** COM (N1MM side) and **physical** COM (K3 side) and a single **baud** plan.
 2. Enter those values in **`nsscatmods.json`** or the **Tkinter GUI** (**virtual_com**, **physical_com**, **baud_virtual**, **baud_physical**).
-3. Start **NSSCATMods** first (so it acquires **exclusive** access to both ports), then start **N1MM**, or follow a startup order that avoids “port in use” (see N1MM interfacing docs).
+3. Start **NSSCATMods** first, then **N1MM**, so COM numbers are free during bridge startup; if N1MM is already on **COM8**, NSSCATMods can still open **COM9** once the virtual leg retry succeeds (§3.3). If you see **Access denied**, confirm no other program holds **`virtual_com`** or **`physical_com`** (Resource Monitor → handles).
 4. If **Start bridge** fails, read the error dialog and **stderr**; confirm in **Device Manager** that COM numbers did not change after a reboot or driver update.
 
 ---
