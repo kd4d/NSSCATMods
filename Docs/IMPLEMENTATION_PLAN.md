@@ -27,7 +27,7 @@ This document captures the agreed design from requirements discussions. It is th
 |--------------|-------------------|
 | **Drop** selected **N1MM → K3** messages | Operators need **full CAT** from N1MM to the K3 (split, TX/RX frequency, mode, VFO). Dropping those commands removed essential logger control. |
 | **“Fiction”**: non-split, **VFO-A-centric**, consistent rewrites across `IF` / `FA` / `FB`, implied **mode** alignment for N1MM | We only need to satisfy **N1MM’s transmit band check**, not a full alternate radio state. **Mode rewriting** was dropped to avoid misrepresenting the rig to N1MM. |
-| **In-band** = union of **separate CW and SSB sub-segments** per band | Replaced by **one inclusive `[low_hz, high_hz]` per band** in JSON. **No** “CW allocation vs phone allocation” logic—only **inside vs outside** the configured hull. |
+| **In-band** = union of **separate CW and SSB sub-segments** per band | Replaced by **one inclusive `[low_hz, high_hz]` per band** in JSON. **No** “CW allocation vs phone allocation” logic—only **inside vs outside** the configured hull. **Which band** supplies substitution edges when `f` is out-of-band uses **`nominal_tx_anchors`** with **±3 kHz** matching (§4.5), so **CW vs phone nominal TX** (small kHz offset, same channel) both map to the **same** `band_id`. |
 | **60 m out of scope** | **60 m is in scope:** **5_332_000 … 5_405_000 Hz** (5332–5405 kHz), same pattern as other bands (values live in JSON). |
 | **Rewrite every possible frequency field** | **Only** fields in **§6.6** (normative) plus **PDF-backed** conditions. Undocumented or speculative fields are **not** modified. |
 | **Corpus-first discovery** of message types | **Spec-first:** this document + **Elecraft Programmer’s Reference** define what to touch; captures (§8) support **verification**, not ad-hoc guessing. |
@@ -105,6 +105,34 @@ This document captures the agreed design from requirements discussions. It is th
 - **“In band”** for substitution decisions: frequency `f` is in-band iff it lies in **any** configured interval (closed bounds as defined in JSON schema).
 - **Phase 1** ignores this section; traffic is pass-through (see §10).
 
+### 4.5 Nominal transmit frequency → band association (JSON)
+
+**Why:** Cross-band **nominal transmit** frequencies (CW vs LSB/USB) may differ by a **small offset** (order of **1–2 kHz**) while still belonging to the **same operating channel** (conceptually **≤ 3 kHz wide**). The bridge must map a live TX frequency `f` to the correct **80 / 60 / 40 / 20** band for **which `ham_bands` row** supplies `low_hz` / `high_hz` when substituting—not by guessing from generic ITU tables alone.
+
+**Configuration (all numeric values in JSON, not hard-coded in source):**
+
+- **`nominal_tx_anchors`:** array of objects `{ "anchor_hz": <integer>, "band_id": <string> }`. Each **`anchor_hz`** is a **known nominal transmit frequency** (Hz) for this event or station plan. **`band_id`** must match one **`ham_bands[].id`**. Multiple anchors per band are expected (e.g. separate CW and phone nominal frequencies a few kHz apart on the same band).
+- **`anchor_match_half_width_hz`:** integer half-width of the association window (default **3000** meaning **±3 kHz** from each anchor unless the operator overrides).
+
+**Association rule:** For a frequency `f` needing band context (see §6.3), collect every anchor `a` such that `|f - a.anchor_hz| ≤ anchor_match_half_width_hz`.  
+
+- If **one** band_id remains after grouping matches → use that band’s **`ham_bands`** row for edge substitution.  
+- If **several** anchors match **different** `band_id`s: choose the match with **minimum** `|f - a.anchor_hz|`; **ties** → first matching entry wins **in JSON array order** (operator orders anchors deliberately).  
+- If **no** anchor matches within half-width: **fallback** — use the **`ham_bands`** interval whose **numeric distance** from `f` to the **nearest point in that interval** is minimum (same tie order **80 → 60 → 40 → 20** as listed in config). Log once to metadata when fallback is used.
+
+**Example anchors** (operator must copy into JSON for their deployment; not normative limits):
+
+| Nominal TX (from operator table) | Hz | Band id (example) |
+|----------------------------------|-----|---------------------|
+| 4040.0 kHz CW | 4_040_000 | `80` |
+| 4041.5 kHz LSB | 4_041_500 | `80` |
+| 5214.0 kHz USB | 5_214_000 | `60` |
+| 5215.0 kHz CW | 5_215_000 | `60` |
+| 7535.0 kHz CW | 7_535_000 | `40` |
+| 7536.5 kHz LSB | 7_536_500 | `40` |
+| 13,993.0 kHz USB | 13_993_000 | `20` |
+| 13,994.0 kHz CW | 13_994_000 | `20` |
+
 ---
 
 ## 5. Runtime modes: GUI and CLI
@@ -138,7 +166,7 @@ This document captures the agreed design from requirements discussions. It is th
 - For each **eligible field** (§6.6), let `f` be the decoded **Hz** value currently in that field **as sent by the radio** (before substitution).
 - If `f` is **inside** the **union** of the four configured **§4.4** intervals → **leave the field unchanged**.
 - If `f` is **outside** all intervals → replace `f` with a substitute frequency `f'` **inside** the union:
-  - Determine **which band row** supplies the substitute (implementation: use the **JSON-configured** band whose `[low_hz, high_hz]` is **closest** to `f` by a deterministic rule documented in code comments, e.g. minimize distance to the interval; ties broken by **fixed order** `80 → 60 → 40 → 20` in config).
+  - **Which `ham_bands` row:** Use **§4.5** — match `f` to **`nominal_tx_anchors`** within **`±anchor_match_half_width_hz`** (default **±3000 Hz**) to obtain **`band_id`**, then use that id’s **`[low_hz, high_hz]`**. If no anchor matches, use the **§4.5 fallback** (closest `ham_bands` interval to `f`).
   - **Edge choice:** Using the **current transmit mode** from the cache (Elecraft **`MD` / `MD$`** encoding as applicable), map mode → **`low_hz`** or **`high_hz`** of **that** band row via **JSON** (`mode_to_low_edge`, `mode_to_high_edge` lists of mode codes, or equivalent). **Do not** infer CW vs phone from frequency—**only** from radio-reported mode + JSON.
   - **Unlisted mode** for edge mapping: behavior defined in JSON (e.g. default edge, or **no substitution** and metadata log)—no silent guess in code beyond that default.
 - **RIT / XIT:** **Never** modify RIT/XIT sub-fields inside `IF` (or elsewhere). **Only** the **`[f]`** 11-digit operating frequency sub-field when §6.6 says it is eligible **and** it represents **TX carrier** per PDF for the current `FR`/`FT`/`SP` state.
@@ -234,7 +262,7 @@ Goal: run between **N1MM (COM0COM virtual port)** and the **K3 (physical USB–R
 ### Phase 2 and beyond
 
 - **Strict config + headless path:** Finalize CLI (`--no-gui`, capture toggles), reconnect behavior (§7) if not already done.
-- **JSON schema bump:** Add **`ham_bands`**, **`mode_edge_map`** (or equivalent names), and any defaults for **unlisted modes** (§4.4, §6.3). **No** band limits as numeric literals in source except where required for schema examples in docs.
+- **JSON schema bump:** Add **`ham_bands`**, **`nominal_tx_anchors`**, **`anchor_match_half_width_hz`** (§4.4–4.5), **`mode_edge_map`** (or equivalent), and defaults for **unlisted modes** (§6.3). **No** band or anchor numbers as literals in source except schema examples in docs.
 - **N1MM → radio:** Remains **pass-through** (§6.1).
 - **Radio-side cache:** Implement §6.2 (`FA` / `FB` / `IF` / `MD` / `MD$` / `FR` / `FT` / `SP` as present).
 - **Radio → N1MM:** Implement **§6.3** substitution on **§6.6** fields only; extend §6.6 + parser only with PDF-backed rows.
@@ -268,3 +296,4 @@ Goal: run between **N1MM (COM0COM virtual port)** and the **K3 (physical USB–R
 - **Revision:** §3.3 / §8.2 — **extraneous** wire bytes **swallowed** by the parser (not part of Elecraft message structure); they appear **only** in raw dumps, not message logs. **Do not** assume specific junk bytes exist until raw captures show them.
 - **Revision:** §8.1 — on **normal exit**, emit **swallowed-byte counts** per leg to CLI; omit on most error/abort paths (not exhaustive).
 - **Revision (2026):** **Major requirements change** — §1 / §6 / §4 / §10 / §11. **N1MM→K3** is **full pass-through** (CAT may set split / out-of-band TX). **K3→N1MM** applies **frequency-only substitution** on **§6.6** fields when outside **JSON `ham_bands`** (80/60/40/20); **mode** from radio selects **low vs high edge** via JSON; **no `MD` / `IF.m` rewrites**; **RIT/XIT untouched**; **no** N1MM-side drops; **60 m** included; **normative field table** added (**§6.6**). Rationale in **§1.4**.
+- **Revision (2026):** **§4.5** — **`nominal_tx_anchors`** + **±3 kHz** (configurable half-width) maps live TX frequency to **`band_id`** for substitution edges; accounts for **small CW vs phone nominal offsets** within one channel. **§6.3** updated to use anchors before **ham_bands** distance fallback.
