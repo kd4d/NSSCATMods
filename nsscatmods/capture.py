@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import BinaryIO, Optional, TextIO
 
@@ -23,6 +24,11 @@ def encode_message_for_log(msg: bytes) -> str:
     return "".join(parts)
 
 
+def _wall_timestamp() -> str:
+    """Local wall time with offset, millisecond resolution (for message logs)."""
+    return datetime.now(timezone.utc).astimezone().isoformat(timespec="milliseconds")
+
+
 class MessageLogWriter:
     __slots__ = ("_f",)
 
@@ -30,7 +36,7 @@ class MessageLogWriter:
         self._f: TextIO = path.open("w", encoding="utf-8", newline="\n")
 
     def write(self, direction: str, msg: bytes) -> None:
-        line = f"{direction}\t{encode_message_for_log(msg)}\n"
+        line = f"{_wall_timestamp()}\t{direction}\t{encode_message_for_log(msg)}\n"
         self._f.write(line)
         self._f.flush()
 

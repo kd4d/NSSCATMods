@@ -14,7 +14,7 @@ import signal
 import sys
 from pathlib import Path
 
-from nsscatmods.bridge import run_bridge
+from nsscatmods.bridge import interrupt_bridge, run_bridge
 from nsscatmods.config import default_config_path, load_config
 from nsscatmods.gui import run_gui
 
@@ -64,6 +64,11 @@ def probe_serial_port(port_arg: str, baud: int = 38400) -> int:
                 print(f"  FAIL  {label}: {e}", file=sys.stderr)
                 continue
             else:
+                try:
+                    ser.dtr = False
+                    ser.rts = False
+                except Exception:
+                    pass
                 ser.close()
                 print(f"  OK    {label}", file=sys.stderr)
                 return 0
@@ -79,20 +84,21 @@ def exe_dir() -> Path:
 async def _run_bridge_with_sigint(cfg, log_base: Path) -> None:
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
+    writers_interrupt: list = [None, None]
 
     def _sigint_handler(*_: object) -> None:
-        loop.call_soon_threadsafe(stop.set)
+        loop.call_soon_threadsafe(interrupt_bridge, stop, writers_interrupt)
 
     try:
         signal.signal(signal.SIGINT, _sigint_handler)
     except ValueError:
         # e.g. not main thread
         pass
-    await run_bridge(cfg, log_base, stop)
+    await run_bridge(cfg, log_base, stop, writers_interrupt)
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="NSSCATMods — N1MM ↔ K3 serial bridge (Phase 1)")
+    parser = argparse.ArgumentParser(description="NSSCATMods — N1MM ↔ K3 serial bridge")
     parser.add_argument(
         "--config",
         type=Path,

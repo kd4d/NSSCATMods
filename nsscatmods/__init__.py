@@ -6,9 +6,10 @@
 
 """NSSCATMods — N1MM (COM0COM) ↔ Elecraft K3 serial bridge.
 
-Phase 1 (IMPLEMENTATION_PLAN.md §10): dual asyncio pipelines, exclusive COM opens
-on Windows where supported, K3 semicolon framing, pass-through, message + optional
-raw ``od``-style logging. Phase 2+ frequency substitution is not implemented here.
+Dual asyncio pipelines, exclusive COM opens on Windows where supported, K3 semicolon
+framing, N1MM→K3 pass-through, optional message + raw ``od``-style logging, optional
+K3→N1MM frequency substitution and physical reconnect (JSON ``version`` 2). See
+``Docs/IMPLEMENTATION_PLAN.md`` and ``Docs/USERS_GUIDE.md``.
 """
 
 __version__ = "0.1.0"

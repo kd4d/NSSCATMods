@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "virtual_com": "COM5",
   "physical_com": "COM3",
   "baud_virtual": 38400,
@@ -7,7 +7,28 @@
   "capture_messages": true,
   "message_log_n1mm_to_k3": "messages_n1mm_to_k3.log",
   "message_log_k3_to_n1mm": "messages_k3_to_n1mm.log",
+  "capture_k3_before_sub": false,
+  "message_log_k3_before_sub": "messages_k3_before_sub.log",
   "capture_raw_od": false,
   "raw_log_n1mm_to_k3": "raw_n1mm_to_k3.od",
-  "raw_log_k3_to_n1mm": "raw_k3_to_n1mm.od"
+  "raw_log_k3_to_n1mm": "raw_k3_to_n1mm.od",
+  "substitution_enabled": true,
+  "ham_bands": [
+    { "id": "80", "low_hz": 3500000, "high_hz": 4000000 },
+    { "id": "60", "low_hz": 5332000, "high_hz": 5405000 },
+    { "id": "40", "low_hz": 7000000, "high_hz": 7300000 },
+    { "id": "20", "low_hz": 14000000, "high_hz": 14350000 }
+  ],
+  "nominal_tx_anchors": [
+    { "anchor_hz": 4040000, "band_id": "80" },
+    { "anchor_hz": 5214000, "band_id": "60" },
+    { "anchor_hz": 7536500, "band_id": "40" },
+    { "anchor_hz": 13993000, "band_id": "20" }
+  ],
+  "anchor_match_half_width_hz": 3000,
+  "mode_to_low_edge": ["3", "7"],
+  "mode_to_high_edge": ["1", "2", "4", "6", "9"],
+  "physical_reconnect": true,
+  "physical_reconnect_initial_s": 1.0,
+  "physical_reconnect_max_s": 30.0
 }

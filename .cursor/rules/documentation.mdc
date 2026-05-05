@@ -11,21 +11,22 @@ Before changing bridge behavior, **K3→N1MM frequency substitution**, JSON band
 
 | Topic | Path |
 | :--- | :--- |
-| Full product spec, phases, band logic, logging, reconnect | `Docs/IMPLEMENTATION_PLAN.md` |
+| Full product spec, phases, band logic, logging, substitution, reconnect | `Docs/IMPLEMENTATION_PLAN.md` |
 | Python install, COM0COM refs, Device Manager, N1MM + K3 serial | `Docs/Installation_Guide.md` |
 | JSON, GUI/CLI, capture formats, day-to-day operation | `Docs/USERS_GUIDE.md` |
 | Repo overview | `README.md` |
 | Install and env (when present) | `Docs/Installation_Guide.md` |
 
-**Elecraft K3 CAT** command and response formats (including `IF`, `FA`, `FB`, `MD`, `SP`, `FR`, `FT`) are defined in the **Programmer’s Reference** PDF linked from `Docs/IMPLEMENTATION_PLAN.md` §3.3. Prefer the PDF over guessing field positions or message terminators.
+**Elecraft K3 CAT** command and response formats (including `IF`, `FA`, `FB`, `MD`, `MD$`, `SP`, `FR`, `FT`, **`SB`**) are defined in the **Programmer’s Reference** PDF (`IMPLEMENTATION_PLAN.md` §3.3 has the URL). **Normative** field meanings and byte layout are **only** in that PDF. **`IMPLEMENTATION_PLAN.md` §3.4** is a contributor summary (split vs **`SB`**, **`MD$`**, etc.) — it does **not** replace the manual.
 
 **Repo root:** see **`AGENTS.md`** for compact orientation.
 
 ## For AI agents
 
 - **Python:** Use the Miniforge env interpreter by full path (see `miniforge-python.mdc`).
-- **Architecture:** Read `nsscatmods-core.mdc` and `Docs/IMPLEMENTATION_PLAN.md` §3–§8 before refactoring pipelines, parsers, or writers. Two pipelines must not share parse buffers or framing state.
-- **Config:** JSON beside the executable is **strict** (no silent defaults for required keys). Failing load → error and exit.
-- **Phase 2+ substitution:** Apply only **after Phase 1** (`IMPLEMENTATION_PLAN.md` §6, **§6.6**). Do not invent synthetic replies. Phase 1 is **pass-through** plus **message capture** — do not add substitution on the N1MM→K3 leg unless the plan changes.
-- **GUI:** Tkinter for **COM ports and baud rates** (COM0COM leg + physical K3 leg); CLI must support running without GUI per the plan.
+- **Architecture:** Read `nsscatmods-core.mdc` and `Docs/IMPLEMENTATION_PLAN.md` §3–§8 (including **§3.4** summary and **§7** reconnect) before refactoring pipelines, parsers, or writers. Two pipelines must not share parse buffers or framing state.
+- **Config:** JSON beside the executable is **strict** (`version` 1 or 2 key sets). Failing load → error and exit.
+- **Substitution:** `nsscatmods/substitution.py` — **`SB1`** + **`FA`**/`ham_bands` + **`FB`** mirror; **`version` 2** + **`substitution_enabled`**. Do not invent synthetic replies. **N1MM→K3** stays pass-through.
+- **Reconnect:** `IMPLEMENTATION_PLAN.md` §7 — physical drop retries with virtual leg open when **`physical_reconnect`** is true; discard partial frames + cache (no CAT retransmit queue).
+- **GUI:** Tkinter for **COM ports and baud rates**; v2 JSON **Save** is restricted (see `USERS_GUIDE.md` §4.3). CLI **`--no-gui`** / **`--config`** required.
 - **WRTC-Propagation:** This repo is separate; do not copy IV&V adversary package workflow unless explicitly asked to add similar verification docs here.

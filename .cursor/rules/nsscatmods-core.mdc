@@ -11,7 +11,8 @@ Do not contradict **`Docs/IMPLEMENTATION_PLAN.md`** without an explicit project 
 
 - **One process**, **two independent asyncio pipelines** (N1MM→radio and radio→N1MM).
 - **No shared** parse buffers, framing state machines, or per-direction mutable parser state between pipelines. Shared **code** (pure functions, types) is fine.
-- **Reads:** asyncio / non-blocking; buffer until a **complete** message or **drop and resync** per K3 rules. **Swallow** wire bytes outside Elecraft message grammar (see `IMPLEMENTATION_PLAN.md` §3.3); they appear **only** in **`od`-style** raw capture, not in message-oriented logs. **Count** swallowed bytes per leg; on **normal exit** (Ctrl+C, GUI Stop, orderly shutdown), emit counts to CLI per `IMPLEMENTATION_PLAN.md` §8.1 — not required on every error path.
+- **Reads:** asyncio / non-blocking; buffer until a **complete** message or **drop and resync** per K3 rules (Elecraft PR). **Swallow** wire bytes outside that grammar; they appear **only** in **`od`-style** raw capture, not in message-oriented logs. **Count** swallowed bytes per leg; on **normal exit** (Ctrl+C, GUI Stop, orderly shutdown), emit counts to CLI per `IMPLEMENTATION_PLAN.md` §8.1 — not required on every error path.
+- **Leg failure / physical reconnect:** **no** cross-session carry of partial framing buffers or substitution cache; **no** retransmission of bytes that were withheld as incomplete messages. After reopen, only **new** reads are forwarded.
 - **Writes:** one **complete** message at a time per serial TX stream; finish the full message before starting the next on that stream.
 - **No synthetic ACKs** or emulated radio replies.
 
@@ -19,16 +20,23 @@ Do not contradict **`Docs/IMPLEMENTATION_PLAN.md`** without an explicit project 
 
 - **Strict JSON** in a **fixed filename** in the **executable directory**; incompatible `version`, missing required keys, wrong types → **error and exit** (no silent defaults).
 - **Exclusive** COM access; busy port at startup → **error and exit**.
-- **Reconnect:** physical port drop → close N1MM side, keep process running, retry physical when N1MM reconnects. N1MM closes virtual → log and **exit**.
+- **Reconnect (`IMPLEMENTATION_PLAN.md` §7):** physical read EOF → **close the physical session**, **keep the virtual (N1MM) port open**, backoff and **retry opening the physical port** while `physical_reconnect` is true (JSON v2). **N1MM closes the virtual port** (EOF on the N1MM→K3 read path) → log and **exit** the process.
 
 ## CAT behavior (K3)
 
-- **Phase 1:** **Transparent pass-through** of framed messages only; **capture** complete commands and status for analysis (`IMPLEMENTATION_PLAN.md` §10 Phase 1, §8.2).
-- **Phase 2 onward (`IMPLEMENTATION_PLAN.md` §6):** **N1MM→radio:** **pass-through** (no policy drops). **Radio→N1MM:** **frequency-only substitution** on **§6.6** fields when outside JSON **`ham_bands`**; **mode** from radio + JSON picks **low vs high** band edge; **no `MD` / mode rewrites**; **RIT/XIT untouched**; unknown TX VFO → no substitution until cache is known.
+- **N1MM→radio:** **Transparent pass-through** of framed messages; **capture** complete commands and status when enabled (`IMPLEMENTATION_PLAN.md` §8.2).
+- **Radio→N1MM:** optional **`SB1`** mirror when **`substitution_enabled`**: **`FA`** OOB + **`FB`** IB + **`FT`** ≠ TX on B → **`FA`** / leading **`IF`** `[f]` = **`FB`** Hz; **`FA`** in-band → no change; **`FB`** never rewritten. **No** mode/anchor band-edge substitution in code. **No `MD` / mode rewrites**; **RIT/XIT untouched**.
+
+### K3 CAT semantics
+
+- **Oracle (sole authority for K3 CAT bytes and field meanings):** Elecraft **Programmer’s Reference** (PDF). **Not** N1MM or other vendor CAT docs, blog posts, or third-party summaries — only the official manual. `IMPLEMENTATION_PLAN.md` may describe project scope and logging; it does **not** define K3 field encodings.
+- **Transmit split** in CAT: **`IF.p`** (split on/off), plus **`FT`** / **`FR`** / **`SP`** as defined in the PDF — **not** **`SB`**.
+- **`SB`:** Sub receiver / dual watch only (per PDF).
+- **Modes on two VFOs:** **`IF.m`** is VFO A–centric per the manual’s description of `IF`; use **`MD$`** (and **`DT$`** where applicable) for **VFO B** mode — per PDF only.
 
 ## Reference
 
-- **Elecraft Programmer’s Reference** (PDF URL in `IMPLEMENTATION_PLAN.md`) is the **oracle** for K3 message syntax and `IF` field layout.
+- **Elecraft Programmer’s Reference** (PDF URL in `IMPLEMENTATION_PLAN.md` for convenience) is the **sole oracle** for K3 message syntax, **`IF`** field layout, and split / `SB` / `FT` / `FR` / `MD$` semantics.
 
 ## UI
 

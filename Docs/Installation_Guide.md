@@ -15,7 +15,7 @@ Operational use (capture formats, GUI buttons, headless mode) remains in **`Docs
 ```
 
 - **N1MM** talks only to **one** end of a **COM0COM** virtual pair (treat it like a normal serial radio port).
-- **NSSCATMods** opens that **same** COM port **exclusively**, and opens the **physical** COM port to the **K3**, relaying framed CAT in both directions (Phase 1: pass-through).
+- **NSSCATMods** opens that **same** COM port **exclusively**, and opens the **physical** COM port to the **K3**, relaying framed CAT in both directions. **N1MM → K3** is always **pass-through**; **K3 → N1MM** may apply **optional frequency substitution** when **`nsscatmods.json`** is **`version` 2** with **`substitution_enabled` true** (see **`Docs/USERS_GUIDE.md`** §4 and **`IMPLEMENTATION_PLAN.md`** §6).
 
 If any other program opens the N1MM-side virtual COM while NSSCATMods is running, you will get **“port in use”** errors.
 
@@ -119,7 +119,7 @@ Write down the **COM numbers** exactly as shown (e.g. `COM5`, `COM12`). Use the 
 
 1. In the **Entry** window: **Config → Configure Ports, Mode Control, Audio, Other…** (opens the **Configurer**).
 2. **Hardware** tab: choose the **COM port** used for **radio control** on the row that corresponds to your operating layout (SO1V / SO2V / SO2R per N1MM docs).
-3. Select the **Radio** type appropriate to a **real Elecraft K3** on the wire (NSSCATMods does not change what N1MM thinks the radio model is in Phase 1).
+3. Select the **Radio** type appropriate to a **real Elecraft K3** on the wire (NSSCATMods does not change N1MM’s configured radio family; it relays K3 CAT).
 4. Click **Set** for that radio port and configure **baud rate**, **parity**, **data bits**, and **stop bits** to match the **K3** and **NSSCATMods** settings (commonly **8 data bits, no parity, 1 stop bit** at **38400** or **9600** — use one rate consistently end-to-end).
 5. Close the Configurer so settings are written to N1MM’s configuration files as described in N1MM’s documentation.
 
@@ -187,5 +187,5 @@ These depend on **your** PC, drivers, and contest workflow:
 | Topic | Document |
 | :--- | :--- |
 | JSON keys, capture formats, GUI vs `--no-gui` | `Docs/USERS_GUIDE.md` |
-| Bridge architecture, framing, Phase 2+ K3→N1MM frequency substitution | `Docs/IMPLEMENTATION_PLAN.md` |
+| Bridge architecture, framing, K3→N1MM frequency substitution, reconnect | `Docs/IMPLEMENTATION_PLAN.md` |
 | AI / Python path conventions | `AGENTS.md`, `.cursor/rules/` |

@@ -18,9 +18,9 @@ from tkinter import filedialog, messagebox, ttk
 from typing import Any, Optional, Tuple
 
 from nsscatmods.config import CONFIG_FILENAME, REQUIRED_KEYS_V1, default_config_path, load_config
-from nsscatmods.bridge import run_bridge
+from nsscatmods.bridge import interrupt_bridge, run_bridge
 
-BridgeQueueItem = Tuple[asyncio.AbstractEventLoop, asyncio.Event]
+BridgeQueueItem = Tuple[asyncio.AbstractEventLoop, asyncio.Event, list]
 
 
 class LoopPublishTimeout(RuntimeError):
@@ -33,9 +33,11 @@ def _config_dict_from_vars(
     baud_v: tk.StringVar,
     baud_p: tk.StringVar,
     cap_msg: tk.BooleanVar,
+    cap_k3_pre: tk.BooleanVar,
     cap_raw: tk.BooleanVar,
     path_n: tk.StringVar,
     path_k: tk.StringVar,
+    path_k_pre: tk.StringVar,
     raw_n: tk.StringVar,
     raw_k: tk.StringVar,
 ) -> dict[str, Any]:
@@ -48,6 +50,8 @@ def _config_dict_from_vars(
         "capture_messages": bool(cap_msg.get()),
         "message_log_n1mm_to_k3": path_n.get().strip(),
         "message_log_k3_to_n1mm": path_k.get().strip(),
+        "capture_k3_before_sub": bool(cap_k3_pre.get()),
+        "message_log_k3_before_sub": path_k_pre.get().strip(),
         "capture_raw_od": bool(cap_raw.get()),
         "raw_log_n1mm_to_k3": raw_n.get().strip(),
         "raw_log_k3_to_n1mm": raw_k.get().strip(),
@@ -66,7 +70,7 @@ class MainWindow:
         self._base_dir = base_dir
         self._cfg_path = default_config_path(base_dir)
         self._root = tk.Tk()
-        self._root.title("NSSCATMods — K3 bridge (Phase 1)")
+        self._root.title("NSSCATMods — K3 bridge")
         self._root.minsize(520, 420)
 
         self._virtual = tk.StringVar(value="COM5")
@@ -74,9 +78,11 @@ class MainWindow:
         self._baud_v = tk.StringVar(value="38400")
         self._baud_p = tk.StringVar(value="38400")
         self._cap_msg = tk.BooleanVar(value=True)
+        self._cap_k3_pre = tk.BooleanVar(value=False)
         self._cap_raw = tk.BooleanVar(value=False)
         self._path_n = tk.StringVar(value="messages_n1mm_to_k3.log")
         self._path_k = tk.StringVar(value="messages_k3_to_n1mm.log")
+        self._path_k_pre = tk.StringVar(value="messages_k3_before_sub.log")
         self._raw_n = tk.StringVar(value="raw_n1mm_to_k3.od")
         self._raw_k = tk.StringVar(value="raw_k3_to_n1mm.od")
 
@@ -84,6 +90,8 @@ class MainWindow:
         self._bridge_queue: queue.Queue[BridgeQueueItem] = queue.Queue(maxsize=1)
         self._loop: Optional[asyncio.AbstractEventLoop] = None
         self._stop: Optional[asyncio.Event] = None
+        self._writers_interrupt: Optional[list] = None
+        self._config_file_version: int = 1
 
         self._build()
         self._try_load_default_config()
@@ -123,6 +131,15 @@ class MainWindow:
         ttk.Label(f, text="message_log_k3_to_n1mm:").grid(row=r, column=0, sticky="w")
         ttk.Entry(f, textvariable=self._path_k, width=40).grid(row=r, column=1, columnspan=2, sticky="ew")
         r += 1
+        ttk.Checkbutton(
+            f,
+            text="Log K3→N1MM messages before substitution (path below; timestamps on all message logs)",
+            variable=self._cap_k3_pre,
+        ).grid(row=r, column=0, columnspan=2, sticky="w")
+        r += 1
+        ttk.Label(f, text="message_log_k3_before_sub:").grid(row=r, column=0, sticky="w")
+        ttk.Entry(f, textvariable=self._path_k_pre, width=40).grid(row=r, column=1, columnspan=2, sticky="ew")
+        r += 1
 
         ttk.Checkbutton(f, text="Capture raw od-style (two paths below)", variable=self._cap_raw).grid(
             row=r, column=0, columnspan=2, sticky="w"
@@ -157,14 +174,17 @@ class MainWindow:
                 self._status.set(f"Could not load {self._cfg_path.name}: {e}")
 
     def _apply_config(self, cfg: Any) -> None:
+        self._config_file_version = int(getattr(cfg, "version", 1))
         self._virtual.set(cfg.virtual_com)
         self._physical.set(cfg.physical_com)
         self._baud_v.set(str(cfg.baud_virtual))
         self._baud_p.set(str(cfg.baud_physical))
         self._cap_msg.set(cfg.capture_messages)
+        self._cap_k3_pre.set(cfg.capture_k3_before_sub)
         self._cap_raw.set(cfg.capture_raw_od)
         self._path_n.set(cfg.message_log_n1mm_to_k3)
         self._path_k.set(cfg.message_log_k3_to_n1mm)
+        self._path_k_pre.set(cfg.message_log_k3_before_sub)
         self._raw_n.set(cfg.raw_log_n1mm_to_k3)
         self._raw_k.set(cfg.raw_log_k3_to_n1mm)
 
@@ -185,6 +205,13 @@ class MainWindow:
             messagebox.showerror("Load error", str(e))
 
     def _on_save(self) -> None:
+        if self._config_file_version >= 2:
+            messagebox.showinfo(
+                "Version 2 config",
+                "This file is nsscatmods.json version 2. Edit it in a text editor; "
+                "the GUI Save button only writes version 1 fields.",
+            )
+            return
         try:
             data = _config_dict_from_vars(
                 self._virtual,
@@ -192,9 +219,11 @@ class MainWindow:
                 self._baud_v,
                 self._baud_p,
                 self._cap_msg,
+                self._cap_k3_pre,
                 self._cap_raw,
                 self._path_n,
                 self._path_k,
+                self._path_k_pre,
                 self._raw_n,
                 self._raw_k,
             )
@@ -212,6 +241,7 @@ class MainWindow:
         """Reset bridge UI state; optionally show an error. *from_worker* must be True when called from the worker's ``after`` callback (do not join the worker thread)."""
         self._loop = None
         self._stop = None
+        self._writers_interrupt = None
         if not from_worker:
             t = self._bridge_thread
             if t is not None and t.is_alive():
@@ -241,20 +271,31 @@ class MainWindow:
         if self._bridge_thread and self._bridge_thread.is_alive():
             return
         try:
-            data = _config_dict_from_vars(
-                self._virtual,
-                self._physical,
-                self._baud_v,
-                self._baud_p,
-                self._cap_msg,
-                self._cap_raw,
-                self._path_n,
-                self._path_k,
-                self._raw_n,
-                self._raw_k,
-            )
-            _save_json(self._cfg_path, data)
-            cfg = load_config(self._cfg_path)
+            if self._cfg_path.is_file():
+                raw = json.loads(self._cfg_path.read_text(encoding="utf-8"))
+                file_ver = int(raw.get("version", 1))
+            else:
+                file_ver = 1
+            if file_ver >= 2:
+                cfg = load_config(self._cfg_path)
+            else:
+                data = _config_dict_from_vars(
+                    self._virtual,
+                    self._physical,
+                    self._baud_v,
+                    self._baud_p,
+                    self._cap_msg,
+                    self._cap_k3_pre,
+                    self._cap_raw,
+                    self._path_n,
+                    self._path_k,
+                    self._path_k_pre,
+                    self._raw_n,
+                    self._raw_k,
+                )
+                _save_json(self._cfg_path, data)
+                cfg = load_config(self._cfg_path)
+            self._config_file_version = cfg.version
         except Exception as e:
             messagebox.showerror("Config error", str(e))
             return
@@ -267,8 +308,9 @@ class MainWindow:
             async def entry() -> None:
                 loop = asyncio.get_running_loop()
                 stop = asyncio.Event()
-                self._bridge_queue.put_nowait((loop, stop))
-                await run_bridge(cfg, self._cfg_path.resolve().parent, stop)
+                writers_interrupt: list = [None, None]
+                self._bridge_queue.put_nowait((loop, stop, writers_interrupt))
+                await run_bridge(cfg, self._cfg_path.resolve().parent, stop, writers_interrupt)
 
             try:
                 asyncio.run(entry())
@@ -287,7 +329,7 @@ class MainWindow:
         self._bridge_thread = threading.Thread(target=thread_main, name="nsscatmods-bridge", daemon=True)
         self._bridge_thread.start()
         try:
-            self._loop, self._stop = self._bridge_queue.get(timeout=5.0)
+            self._loop, self._stop, self._writers_interrupt = self._bridge_queue.get(timeout=5.0)
         except queue.Empty:
             if self._bridge_thread is not None and self._bridge_thread.is_alive():
                 self._bridge_thread.join(timeout=60.0)
@@ -299,12 +341,16 @@ class MainWindow:
                 from_worker=False,
             )
             return
-        self._status.set("Bridge running. Stop closes ports and prints swallowed-byte summary to stderr.")
+        sub = "on" if cfg.substitution_enabled else "off (need version 2 JSON + substitution_enabled true)"
+        self._status.set(
+            f"Bridge running — K3→N1MM substitution {sub}. "
+            "Stop closes ports; stderr shows swallowed-byte summary when applicable."
+        )
         self._btn_stop.state(["!disabled"])
 
     def _on_stop(self) -> None:
         if self._loop and self._stop:
-            self._loop.call_soon_threadsafe(self._stop.set)
+            self._loop.call_soon_threadsafe(interrupt_bridge, self._stop, self._writers_interrupt)
         if self._bridge_thread is not None:
             self._bridge_thread.join(timeout=60.0)
         # Process the worker thread's ``after`` callback (UI reset, optional error dialog).
